@@ -84,7 +84,7 @@ function conexoes() {
       passo("Você escolhe o que trazer", "Tudo começa desmarcado."),
       passo("O app busca uma vez por dia", "Você confere cada mudança antes de ela entrar."))),
     coluna("O mesmo banco nos dois?", null,
-      h("p", { class: "apoio" }, "Quando os nomes são parecidos, o app pergunta de onde trazer. Assim, o dinheiro não conta duas vezes."),
+      h("p", { class: "apoio" }, "Quando os nomes ou os investimentos são parecidos, o app pergunta de onde trazer. Assim, o dinheiro não conta duas vezes."),
       dois && link(respondidos ? "Indicar outro banco repetido" : "Indicar um banco repetido", "mesmo", janelaMesmo),
       h("p", { class: "notice nota" }, "As autorizações ficam cifradas no servidor. Você pode apagar cada uma quando quiser.")));
 }
@@ -202,7 +202,7 @@ function trazer() {
 function conferir() {
   if (!dados.conferir.length) return h("div", { class: "largo" }, vazio(dados.buscando ? "Buscando. Pode levar um minuto." : "Nada para conferir. Quando um valor mudar, ele aparece aqui."));
   const vao = dados.conferir.filter((i) => !fora.has(i.id)), antes = vao.reduce((s, i) => s + (i.antes ?? 0), 0), depois = vao.reduce((s, i) => s + i.total, 0);
-  const ids = vao.map((i) => i.id);
+  const ids = vao.map((i) => i.id), falta = dados.pares.some((p) => !p.fonte && dados.conferir.some((i) => i.conexao === p[i.servico]));
   return h("div", { class: "cols" },
     h("section", {}, [...porBanco(dados.conferir).values()].flatMap((is) => [h("header", {}, h("h3", {}, is[0].instituicao), origem(is[0].servico)),
       is.map((i) => caixa(`i${i.id}`, !fora.has(i.id), i.nome, i.antes === null ? "Novo no app" : `Antes: ${brl(i.antes)}`, brl(i.total),
@@ -210,11 +210,13 @@ function conferir() {
     coluna("Detalhes", null, dados.conferir.map((i) => [h("div", { class: "dia" }, i.nome), produtos(i)])),
     coluna("O que será gravado", null, h("dl", { class: "stats" },
       h("div", {}, h("dt", {}, "Antes"), h("dd", {}, brl(antes))), h("div", {}, h("dt", {}, "Depois"), h("dd", {}, brl(depois)))),
+    falta && h("p", { class: "notice nota", role: "status", vars: { "--c": "var(--partial)" } }, "Um banco parece estar no Belvo e no Pluggy. Diga de onde trazer antes de gravar, para o dinheiro não contar duas vezes."),
+    falta && link("Escolher de onde trazer", "repetido", () => { aba = "trazer"; redesenhar(); }),
     principal("Gravar", "gravar", async () => {
       if (!await fazer("POST", "investimentos/gravar", { ids })) return;
       await carregar();
       avisar(`${plural(ids.length, "investimento gravado", "investimentos gravados")}`, async () => { await fazer("POST", "investimentos/desfazer", { ids }); await carregar(); });
-    }, !ids.length),
+    }, !ids.length || falta),
     h("p", { class: "apoio nota" }, "O que você desmarcar continua aqui para outra hora.")));
 }
 

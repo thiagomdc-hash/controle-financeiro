@@ -38,5 +38,5 @@ Em 31/12/2026:
 - **Publicação:** em andamento. Falta saber o endereço do app e se o Caddy roda em contêiner, e em qual rede. Se ele estiver direto no servidor, o `docker-compose.yml` precisa mudar.
 - **Ainda não testado:** login real do Google, Caddy e instalação num celular.
 - **Aba Indicadores:** programada, com testes. `INDICADORES=0` desliga a busca na internet, e os testes usam isso.
-- **Investimentos conectados (Belvo e Pluggy):** programados, com testes. O Belvo real foi lido em 31/12/2026, fora do servidor, antes de o código ser dividido com o Pluggy. O Pluggy real nunca foi testado. Falta conferir os totais com os bancos e testar no app publicado, com `INVESTIMENTOS_CHAVE`.
+- **Investimentos conectados (Belvo e Pluggy):** programados, com testes. Os dois reais foram lidos em 31/12/2026, no computador da pessoa. O Pluggy não disse o nome do banco, e o app reconheceu a repetição pelos investimentos. Falta conferir os totais com os bancos e testar no app publicado, com `INVESTIMENTOS_CHAVE`.
 - **Fase 2** (contas que se repetem, "Livre no mês" e Hoje completa): não começou. A prévia aprovada da tela Hoje é `previa/hoje.html`.

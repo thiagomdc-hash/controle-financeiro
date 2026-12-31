@@ -504,3 +504,28 @@ def test_belvo_e_pluggy_juntos(pagina):
     p.get_by_role("dialog").get_by_role("button", name="Salvar").click()
     p.get_by_role("button", name="O que trazer").click()
     expect(p.get_by_role("heading", name="Corretora Exemplo e Banco Digital Modelo")).to_be_visible()
+
+
+def test_conferir_espera_a_resposta_sobre_banco_repetido(pagina):
+    """Os testes do servidor cobrem quando ele desconfia. Aqui, só a tela: a pergunta que falta trava o Gravar."""
+    p = pagina
+    p.goto("/#investimentos")
+    p.locator(".servico", has_text="Belvo").click()
+    p.get_by_role("button", name="Entrar no Belvo").click()
+    p.get_by_label("CDB, LCI e LCA").check(timeout=10000)
+    p.get_by_role("button", name="Buscar agora").click()
+    expect(p.get_by_role("button", name="Gravar")).to_be_enabled(timeout=10000)
+
+    def com_pergunta(rota):
+        r = rota.fetch()
+        rota.fulfill(response=r, json=r.json() | dict(pares=[dict(belvo="b1", pluggy="p1", fonte=None)]))
+    p.route("**/api/investimentos", com_pergunta)
+    p.reload()
+    expect(p.get_by_text("Diga de onde trazer antes de gravar")).to_be_visible()
+    expect(p.get_by_role("button", name="Gravar")).to_be_disabled()
+    for largura in (1280, 390):
+        p.set_viewport_size(dict(width=largura, height=844))
+        assert p.evaluate("document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('.panel button, .panel .marcar')].every(e => e.offsetHeight >= 44)")
+        foto(p, f"rep-{largura}")
+    p.get_by_role("button", name="Escolher de onde trazer").click()
+    expect(p.get_by_role("group", name="De onde trazer Banco Exemplo")).to_be_visible()

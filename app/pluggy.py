@@ -19,7 +19,7 @@ API = "https://api.pluggy.ai"
 VALIDADE, AVISAR = timedelta(days=180), timedelta(days=20)
 MAXIMO_DE_PAGINAS = 500
 CODIGO = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
-GENERICOS = {"meupluggy", "pluggypassport", "pluggy"}
+GENERICOS = {"meupluggy", "pluggypassport", "pluggy"}  # investimentos.SEM_NOME tem os mesmos
 SUBTIPOS = {s: tipo for tipo, lista in {
     "TREASURY_BOND": "TREASURY", "FIXED_INCOME_BANKING": "CDB LCI LCA LC LF", "FIXED_INCOME_CREDIT": "CRI CRA CORPORATE_DEBT DEBENTURES", "PREVIDENCIA": "RETIREMENT", "COE": "STRUCTURED_NOTE",
     "VARIABLE_INCOME": "STOCK ETF REAL_ESTATE_FUND BDR DERIVATIVES OPTION FI_INFRA FI_AGRO",

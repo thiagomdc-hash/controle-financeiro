@@ -304,11 +304,70 @@ def test_bancos_diferentes_somam(ana, falso):
 
 def test_indicar_o_mesmo_banco_a_mao(ana, falso):
     nos_dois(ana, falso, "Nome Irreconhecível")
+    falso.itens = [aplicacao(nome="Outro título", subtipo="TREASURY", bruto=300)]
     assert ver(ana)["pares"] == []
     marcar_p(ana, "TREASURY_BOND"); buscar(ana); gravar(ana)
-    assert somar(ana)[0] == 20020
+    assert somar(ana)[0] == 40010
     assert mesmo(ana, "belvo")["pares"] == [dict(belvo=A, pluggy=P, fonte="belvo")]
     assert somar(ana) == (10010, 0, 10010)
+
+
+def carteira(fator=1.0, nomes="abc"):
+    return [dict(nome=f"CDB {n}", valor=round(10000 * (i + 1) * fator), vencimento=f"203{i}-01-10") for i, n in enumerate(nomes)]
+
+
+@pytest.mark.parametrize("um, outro, igual", [
+    (carteira(), carteira(1.008, "xyz"), True),                        # mesmo vencimento, valor de outro dia, nomes escritos de outro jeito
+    (carteira(), carteira(1.3, "xyz"), False),                         # vencimentos iguais por acaso, valores bem diferentes
+    (carteira(), [i | dict(vencimento="2040-01-01") for i in carteira(1, "xyz")], False),
+    ([dict(nome="PETR4", valor=10000, vencimento=None)], [dict(nome="petr4", valor=10300, vencimento=None)], True),
+    ([dict(nome="PETR4", valor=10000, vencimento=None)], [dict(nome="VALE3", valor=10000, vencimento=None)], False),
+    (carteira(nomes="abcdefgh"), carteira(nomes="a") + [dict(nome="x", valor=7, vencimento=None)] * 3, False),   # um só, por acaso, em quatro
+    (carteira(), [], False), ([dict(nome="a", valor=None, vencimento="2030-01-10")], [dict(nome="a", valor=None, vencimento="2030-01-10")], False),
+])
+def test_reconhecer_os_mesmos_investimentos(um, outro, igual):
+    nomes = {("belvo", "b"): "Banco Real", ("pluggy", "p"): "MeuPluggy"}
+    assert bool(investimentos.casar(nomes, {}, {("belvo", "b"): um, ("pluggy", "p"): outro})) is igual
+
+
+def test_mesmos_investimentos_apontam_o_banco_certo():
+    nomes = {("belvo", "b1"): "Banco Um", ("belvo", "b2"): "Banco Dois", ("pluggy", "p1"): "MeuPluggy", ("pluggy", "p2"): "MeuPluggy"}
+    itens = {("belvo", "b1"): carteira(), ("belvo", "b2"): carteira(5), ("pluggy", "p1"): carteira(5), ("pluggy", "p2"): carteira()}
+    assert investimentos.casar(nomes, {}, itens) == [("b1", "p2"), ("b2", "p1")]
+    assert investimentos.casar(nomes, {("b1", "p2"): "nenhum", ("b2", "p1"): "belvo"}, itens) == []
+
+
+def test_banco_sem_nome_com_os_mesmos_investimentos_nao_soma_em_dobro(ana, falso):
+    """Aconteceu com o Pluggy real: o banco veio só como MeuPluggy."""
+    nos_dois(ana, falso, "MeuPluggy")
+    assert ver(ana)["pares"] == []
+    marcar_p(ana, "TREASURY_BOND")
+    d = buscar(ana)
+    assert d["pares"] == [dict(belvo=A, pluggy=P, fonte=None)] and [i["servico"] for i in d["conferir"]] == ["pluggy"]
+    r = gravar(ana)
+    assert r.status_code == 409 and somar(ana) == (10010, 0, 10010)
+    mesmo(ana, "pluggy"); gravar(ana)
+    assert somar(ana) == (10010, 0, 10010) and gravados(ana)[0]["servico"] == "pluggy"
+
+
+def test_repetidos_ainda_por_conferir_tambem_sao_barrados(ana, falso):
+    falso.bancos, falso.itens = {P: banco_("MeuPluggy")}, [aplicacao(nome="Tesouro Selic 2029", subtipo="TREASURY", bruto=100.1)]
+    ligar_belvo(ana); marcar(ana); ligar(ana); marcar_p(ana, "TREASURY_BOND"); buscar(ana)
+    assert gravar(ana).status_code == 409 and gravados(ana) == []
+    mesmo(ana, "nenhum")
+    assert gravar(ana).status_code == 200 and somar(ana) == (20020, 0, 20020)
+
+
+def test_dois_bancos_sem_nome_nao_se_misturam(ana, falso):
+    """Tirar um MeuPluggy e pôr outro não pode passar as escolhas de um banco para o outro."""
+    falso.bancos[P] = banco_("MeuPluggy")
+    ligar(ana); marcar_p(ana); buscar(ana); gravar(ana)
+    falso.bancos, falso.itens = {Q: banco_("MeuPluggy")}, [aplicacao(Q, nome="CDB de outro banco", bruto=900, dueDate="2031-01-01")]
+    ligar(ana, Q)
+    assert {(o["conexao"], o["escolhida"]) for o in ver(ana)["opcoes"]} == {(P, True), (Q, False)}
+    falso.bancos, falso.itens = {R: banco_("MeuPluggy")}, [aplicacao(R, bruto=201)]
+    ligar(ana, R)
+    assert (R, True) in {(o["conexao"], o["escolhida"]) for o in ver(ana)["opcoes"]}, "com os mesmos investimentos, é o mesmo banco"
 
 
 def test_valor_de_servico_desconectado_ainda_evita_contar_em_dobro(ana, falso):

@@ -17,6 +17,8 @@ from .regras import Recusa
 
 SERVICOS = {"belvo": belvo, "pluggy": pluggy}
 HORA_DA_BUSCA, TENTAR_DE_NOVO = 6, timedelta(hours=1)
+DIFERENCA = 0.05  # o mesmo investimento, lido em dias diferentes por cada serviço
+SEM_NOME = {"meupluggy", "pluggypassport", "pluggy", "instituicao"}  # o serviço não disse qual é o banco
 PALAVRAS_VAZIAS = set("banco bco bank s a sa ltda pessoa fisica pf investimento investimentos instituicao de pagamento".split())
 
 
@@ -42,17 +44,47 @@ def _nucleo(nome: str) -> frozenset[str]:
     return frozenset(p for p in palavras if p not in PALAVRAS_VAZIAS) or frozenset(palavras)
 
 
-def casar(nomes: dict[tuple[str, str], str], respostas: dict[tuple[str, str], str]) -> list[tuple[str, str]]:
-    """Pares (belvo, pluggy) que parecem o mesmo banco e ainda não foram respondidos. Nome igual ganha de nome parecido."""
+def _repetidos(um: list[dict], outro: list[dict]) -> int:
+    """Quantos investimentos parecem os mesmos: valor próximo e o mesmo vencimento ou nome. Zero se for pouco para desconfiar."""
+    nome = lambda i: " ".join(i["nome"].lower().split())
+    livres, iguais = [i for i in outro if i["valor"]], 0
+    for a in (i for i in um if i["valor"]):
+        b = next((b for b in livres if abs(a["valor"] - b["valor"]) <= DIFERENCA * max(a["valor"], b["valor"])
+                  and (nome(a) == nome(b) or a["vencimento"] and a["vencimento"] == b["vencimento"])), None)
+        if b:
+            livres.remove(b)
+            iguais += 1
+    return iguais if iguais >= 2 or iguais * 2 >= min(len(um), len(outro)) else 0
+
+
+def casar(nomes: dict[tuple[str, str], str], respostas: dict[tuple[str, str], str], itens: dict[tuple[str, str], list[dict]] = {}) -> list[tuple[str, str]]:
+    """Pares (belvo, pluggy) que parecem o mesmo banco e ainda não foram respondidos.
+
+    Os mesmos investimentos valem mais que o nome, e nome igual ganha de nome parecido."""
     b = {c: _nucleo(n) for (s, c), n in nomes.items() if s == "belvo"}
     p = {c: _nucleo(n) for (s, c), n in nomes.items() if s == "pluggy"}
     usados = {lado for par, fonte in respostas.items() if fonte != "nenhum" for lado in (("belvo", par[0]), ("pluggy", par[1])) if set(par) <= {*b, *p}}
     pares = []
+    parecidos = {(i, j): _repetidos(itens.get(("belvo", i), []), itens.get(("pluggy", j), [])) for i in b for j in p if (i, j) not in respostas}
+    for i, j in sorted((par for par, n in parecidos.items() if n), key=lambda par: (-parecidos[par], par)):
+        if not {("belvo", i), ("pluggy", j)} & usados:
+            usados |= {("belvo", i), ("pluggy", j)}
+            pares.append((i, j))
     for igual in (lambda x, y: x == y, lambda x, y: x < y or y < x):
         novos = [(i, j) for i in b for j in p if (i, j) not in respostas and ("belvo", i) not in usados and ("pluggy", j) not in usados and igual(b[i], p[j])]
         usados |= {lado for i, j in novos for lado in (("belvo", i), ("pluggy", j))}
         pares += novos
     return sorted(pares)
+
+
+def _itens(con, usuario: int) -> dict[tuple[str, str], list[dict]]:
+    """O que está gravado ou por conferir em cada banco, sem contar duas vezes o que mudou de valor."""
+    tipos = {(l["servico"], l["conexao"], l["tipo"]): json.loads(l["itens"]) for l in
+             con.execute("SELECT * FROM investimentos WHERE usuario_id=? AND situacao IN ('conferir','gravado') ORDER BY situacao DESC", (usuario,))}
+    bancos = {}
+    for (servico, conexao, _), lista in tipos.items():
+        bancos.setdefault((servico, conexao), []).extend(lista)
+    return bancos
 
 
 def _pares(con, usuario: int) -> dict[tuple[str, str], str | None]:
@@ -61,7 +93,7 @@ def _pares(con, usuario: int) -> dict[tuple[str, str], str | None]:
         UNION SELECT servico, conexao, instituicao FROM investimentos WHERE usuario_id=:u AND situacao='gravado'""", {"u": usuario})}
     respostas = {(l["belvo"], l["pluggy"]): l["fonte"] for l in con.execute("SELECT * FROM mesmo_banco WHERE usuario_id=?", (usuario,))
                  if ("belvo", l["belvo"]) in nomes and ("pluggy", l["pluggy"]) in nomes}
-    return respostas | dict.fromkeys(casar(nomes, respostas))
+    return respostas | dict.fromkeys(casar(nomes, respostas, _itens(con, usuario)))
 
 
 def _impedida(pares: dict, servico: str, conexao: str) -> bool:
@@ -154,15 +186,21 @@ def _buscar(config: Config, usuario: int, servico: str) -> None:
             log.warning("%s: a busca falhou (%s)", servico, f"{type(e).__name__}: {e}" if isinstance(e, Falha) else type(e).__name__)
 
 
-def _herdar(con, usuario: int, servico: str, bancos: dict) -> None:
-    """Banco conectado de novo ganha outro código. Com nome igual e sem dúvida, as escolhas e os valores passam para o código novo."""
+def _herdar(con, usuario: int, servico: str, bancos: dict, grupos: dict) -> None:
+    """Banco conectado de novo ganha outro código. Com nome igual e sem dúvida, as escolhas e os valores passam para o código novo.
+
+    Quando o serviço não diz o nome do banco, só os mesmos investimentos provam que é ele."""
+    antes = _itens(con, usuario)
+    chegou = lambda c: [i for (conexao, _), lista in grupos.items() if conexao == c for i in lista]
     conhecidos = {l["conexao"]: _nucleo(l["instituicao"]) for l in con.execute("""SELECT conexao, instituicao FROM opcoes WHERE usuario_id=:u AND servico=:s
         UNION SELECT conexao, instituicao FROM investimentos WHERE usuario_id=:u AND servico=:s""", dict(u=usuario, s=servico))}
     sumiram = {c: n for c, n in conhecidos.items() if c not in bancos}
     novos = {c: _nucleo(b["nome"]) for c, b in bancos.items() if c not in conhecidos}
     for velho, nome in sumiram.items():
-        iguais = [c for c, n in novos.items() if n == nome]
-        if len(iguais) == 1 and list(sumiram.values()).count(nome) == 1:
+        sem_nome = bool(nome & SEM_NOME)
+        iguais = [c for c, n in novos.items() if n == nome and (not sem_nome or _repetidos(antes.get((servico, velho), []), chegou(c)))]
+        if len(iguais) == 1 and (sem_nome or list(sumiram.values()).count(nome) == 1):
+            del novos[iguais[0]]
             for tabela in ("opcoes", "investimentos"):
                 con.execute(f"UPDATE {tabela} SET conexao=? WHERE usuario_id=? AND servico=? AND conexao=?", (iguais[0], usuario, servico, velho))
             con.execute(f"UPDATE mesmo_banco SET {servico}=? WHERE usuario_id=? AND {servico}=?", (iguais[0], usuario, velho))
@@ -176,7 +214,7 @@ def _preparar(con, usuario: int, servico: str, cifrada: bytes, bancos: dict, gru
     with gravar(con):
         if not con.execute("SELECT 1 FROM conexoes WHERE usuario_id=? AND servico=? AND autorizacao=?", (usuario, servico, cifrada)).fetchone():
             raise Desconectou
-        _herdar(con, usuario, servico, bancos)
+        _herdar(con, usuario, servico, bancos, grupos)
         for conexao, tipo in grupos:
             con.execute("INSERT INTO opcoes (usuario_id,servico,conexao,instituicao,tipo) VALUES (?,?,?,?,?) ON CONFLICT DO UPDATE SET instituicao=excluded.instituicao",
                         (usuario, servico, conexao, bancos.get(conexao, {}).get("nome", "Instituição"), tipo))
@@ -298,7 +336,10 @@ def _vizinho(con, l, situacao: str):
 
 def confirmar(con, usuario: int, ids: list[int]) -> None:
     with gravar(con):
-        for l in _da_pessoa(con, usuario, ids, "conferir"):
+        linhas, pares = _da_pessoa(con, usuario, ids, "conferir"), _pares(con, usuario)
+        if any(_impedida(pares, l["servico"], l["conexao"]) for l in linhas):
+            raise Recusa("Um banco parece estar nos dois serviços. Diga antes de onde trazer.", 409)
+        for l in linhas:
             con.execute("DELETE FROM investimentos WHERE usuario_id=? AND servico=? AND conexao=? AND tipo=? AND situacao='anterior'", (usuario, l["servico"], l["conexao"], l["tipo"]))
             if velho := _vizinho(con, l, "gravado"):
                 _mudar(con, velho, "anterior")

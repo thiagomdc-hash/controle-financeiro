@@ -20,7 +20,8 @@ Situação: busca diária e telas aprovadas em 31/12/2026. A prévia das conexõ
 - Desmarcar um tipo tira o valor dele do app. Desconectar apaga a autorização e mantém o que já foi gravado.
 
 ## O mesmo banco nos dois
-- O app compara os nomes sem acento e sem palavras comuns, como "banco" e "pessoa física". Se parecerem iguais, pergunta de onde trazer. Até a resposta, nada novo desse banco pode ser marcado.
+- O app compara os nomes sem acento e sem palavras comuns, como "banco" e "pessoa física". Se parecerem iguais, pergunta de onde trazer. Até a resposta, nada novo desse banco pode ser marcado nem gravado.
+- O Pluggy pode não dizer o nome do banco: ele vem como "MeuPluggy". Por isso, o app compara também os investimentos já marcados: valor com até 5% de diferença e o mesmo vencimento ou nome. Um só em comum basta apenas quando é pelo menos metade da lista menor.
 - Cada banco vem de um serviço só. Ao responder, o outro lado sai do app na hora, e as escolhas passam para o que ficou. O valor novo passa pela conferência.
 - "São diferentes" libera os dois. Se o app não perceber a repetição, a pessoa indica em "Indicar um banco repetido".
 - O valor gravado de um serviço desconectado continua contando nessa regra.
