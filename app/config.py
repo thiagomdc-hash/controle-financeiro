@@ -14,6 +14,7 @@ class Config:
     emails: frozenset[str]
     pasta: Path
     simulado: bool = False
+    indicadores: bool = True
 
     @property
     def banco(self) -> Path:
@@ -40,7 +41,8 @@ class Config:
         if not local and not url.startswith("https://"):
             raise ValueError("APP_URL precisa começar com https://")
         return cls(
-            nome=amb.get("APP_NOME", "").strip() or "Controle financeiro", url=url,
+            nome=amb.get("APP_NOME", "").strip() or "FinUp", url=url,
             google_id=amb.get("GOOGLE_CLIENT_ID", "").strip(), google_segredo=amb.get("GOOGLE_CLIENT_SECRET", "").strip(),
             emails=frozenset(e.strip().lower() for e in amb["EMAILS_PERMITIDOS"].split(",") if e.strip()),
-            pasta=Path(amb.get("DADOS") or "dados"), simulado=simulado)
+            pasta=Path(amb.get("DADOS") or "dados"), simulado=simulado,
+            indicadores=amb.get("INDICADORES") != "0")

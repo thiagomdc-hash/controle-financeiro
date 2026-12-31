@@ -4,6 +4,7 @@ import hashlib
 import html
 import json
 import logging
+import threading
 from contextlib import asynccontextmanager, closing
 from pathlib import Path
 from typing import Annotated, Literal
@@ -14,7 +15,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, StrictBool, StrictInt
 
-from . import backup, datas, exportar, login, regras
+from . import backup, datas, exportar, indicadores, login, regras
 from .banco import conectar, migrar
 from .config import Config
 
@@ -88,9 +89,22 @@ def criar_app(config: Config) -> FastAPI:
                 except Exception:
                     log.exception("A cópia diária falhou")
                 await asyncio.sleep(600)
-        tarefa = asyncio.create_task(repetir())
+
+        async def buscar_indicadores():
+            while True:
+                try:
+                    await asyncio.to_thread(indicadores.atualizar, config.pasta, parar=saindo.is_set)
+                except Exception:
+                    log.exception("A busca dos indicadores falhou")
+                await asyncio.sleep(60)  # cada fonte tem o próprio intervalo; aqui só se confere o que venceu
+        saindo = threading.Event()
+        tarefas = [asyncio.create_task(repetir())]
+        if config.indicadores:
+            tarefas.append(asyncio.create_task(buscar_indicadores()))
         yield
-        tarefa.cancel()
+        saindo.set()
+        for t in tarefas:
+            t.cancel()
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=vida)
     prefixo = "__Host-" if config.seguro else ""
@@ -266,6 +280,10 @@ def criar_app(config: Config) -> FastAPI:
     @app.post("/api/categorias/{id}/reativar")
     def reativar_categoria(con: Con, u: Usuario, id: Id):
         return regras.arquivar_categoria(con, u["id"], id, False)
+
+    @app.get("/api/indicadores")
+    def ver_indicadores(u: Usuario):
+        return indicadores.ler(config.pasta)
 
     @app.get("/api/exportar")
     def baixar(con: Con, u: Usuario):

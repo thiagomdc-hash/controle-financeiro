@@ -1,11 +1,13 @@
 // Ponto de partida: cabeçalho, troca de tela e avisos do navegador.
 import { aoMudar, carregar, estado, meusPendentes, sincronizar } from "./estado.js";
 import { devolverFoco, janelaLancamento } from "./janelas.js";
+import { indicadores } from "./indicadores.js";
 import * as telas from "./telas.js";
 import { $, avisar, diasNoMes, esconderValores, h, hojeAqui, icone, nomeDoMes, plural, valoresEscondidos } from "./util.js";
 
-const MENU = [["hoje", "Hoje"], ["lancamentos", "Lançamentos"], ["contas", "Contas"], ["planos", "Planos"], ["relatorios", "Relatórios"]];
+const MENU = [["hoje", "Hoje"], ["lancamentos", "Lançamentos"], ["contas", "Contas"], ["planos", "Planos"], ["relatorios", "Relatórios"], ["indicadores", "Indicadores"]];
 const TITULOS = Object.fromEntries([...MENU, ["ajustes", "Ajustes"]]);
+const TELAS = { ...telas, indicadores };
 const NOME = document.title;
 const atual = () => (location.hash.slice(1) in TITULOS ? location.hash.slice(1) : "hoje");
 
@@ -42,6 +44,9 @@ function entrada() {
     h("a", { class: "btn primary", href: "/entrar" }, "Entrar com Google"));
 }
 
+// O topo fica parado ao rolar. A faixa de cada tela para logo abaixo dele, por isso a altura precisa ser medida.
+const medidor = new ResizeObserver(([e]) => document.documentElement.style.setProperty("--topo", `${e.target.offsetHeight}px`));
+
 let desenhada = null;
 function desenhar() {
   const app = $("#app"), foco = document.activeElement?.dataset?.foco, qual = atual();
@@ -49,7 +54,9 @@ function desenhar() {
   if (estado.situacao !== "pronto") { $("dialog[open]")?.close(); app.replaceChildren(entrada()); return; }
   if (location.search) history.replaceState(null, "", "/" + location.hash);
   document.title = `${TITULOS[qual]} - ${NOME}`;
-  app.replaceChildren(cabecalho(qual), ...(qual === "hoje" ? linhaDoMes() : []), h("main", { class: "panel" }, telas[qual]()), h("div", { class: "fade" }));
+  const topo = h("div", { class: "topo" }, cabecalho(qual), linhaDoMes());
+  app.replaceChildren(topo, h("main", { class: "panel" }, TELAS[qual]()), h("div", { class: "fade" }));
+  medidor.disconnect(); medidor.observe(topo);
   if (desenhada && desenhada !== qual) { scrollTo(0, 0); $("h1").focus({ preventScroll: true }); }
   else if (foco) $(`[data-foco="${foco}"]`)?.focus({ preventScroll: true });
   desenhada = qual;

@@ -1,12 +1,16 @@
 """O app inteiro no Chrome. Rode só estes com: pytest -m navegador"""
+import json
 import os
 import socket
 import subprocess
 import sys
 import time
+from datetime import datetime, timedelta, timezone
 
 import httpx
 import pytest
+
+from app.datas import BRASILIA
 
 sync_api = pytest.importorskip("playwright.sync_api")
 expect = sync_api.expect
@@ -28,7 +32,7 @@ def servidor(tmp_path):
         s.bind(("127.0.0.1", 0))
         porta = s.getsockname()[1]
     url = f"http://localhost:{porta}"
-    amb = os.environ | dict(APP_URL=url, LOGIN_SIMULADO="1", EMAILS_PERMITIDOS="ana@exemplo.com,bia@exemplo.com", DADOS=str(tmp_path), PYTHONUTF8="1")
+    amb = os.environ | dict(APP_URL=url, LOGIN_SIMULADO="1", EMAILS_PERMITIDOS="ana@exemplo.com,bia@exemplo.com", DADOS=str(tmp_path), PYTHONUTF8="1", INDICADORES="0")
     proc = subprocess.Popen([sys.executable, "-m", "uvicorn", "app.main:app", "--factory", "--host", "localhost", "--port", str(porta), "--log-level", "warning"], env=amb)
     for _ in range(100):
         try:
@@ -149,7 +153,7 @@ def test_telas_nos_dois_tamanhos(pagina):
     lancar(p, "9900", "Academia", data=p.evaluate("new Date(Date.now() + 3 * 864e5).toISOString().slice(0, 10)"))
     for largura, altura in ((390, 844), (820, 900), (1280, 800)):
         p.set_viewport_size(dict(width=largura, height=altura))
-        for tela in ("hoje", "lancamentos", "contas", "planos", "relatorios", "ajustes"):
+        for tela in ("hoje", "lancamentos", "contas", "planos", "relatorios", "indicadores", "ajustes"):
             p.goto(f"/#{tela}")
             p.wait_for_timeout(120)
             foto(p, f"{tela}-{largura}")
@@ -158,12 +162,121 @@ def test_telas_nos_dois_tamanhos(pagina):
                 .map(b => b.textContent + ' ' + b.offsetWidth + 'x' + b.offsetHeight)""")
             assert largura != 390 or pequenos == [], (tela, pequenos)
             assert p.locator(".btn.primary:visible").count() == 1
+            assert p.locator(".progress:visible").count() == 1, (tela, largura)  # a linha do mês aparece em todas
     p.goto("/#hoje")
     p.get_by_role("button", name="Esconder os valores").click()
     texto = p.locator("#app").inner_text()
     assert "3.309" not in texto and "32,50" not in texto
     p.reload()
     expect(p.locator(".hero")).to_have_text("R$••••")
+
+
+def test_titulo_nao_cobre_o_menu(pagina):
+    p = pagina
+    telas = dict(hoje="Hoje", lancamentos="Lançamentos", contas="Contas", planos="Planos", relatorios="Relatórios", indicadores="Indicadores", ajustes="Ajustes")
+    for largura in (320, 360, 375, 390, 800, 820, 848, 900, 959, 960, 1024, 1280):
+        p.set_viewport_size(dict(width=largura, height=900))
+        for tela, nome in telas.items():
+            p.goto(f"/#{tela}")
+            expect(p.locator(".top h1")).to_have_text(nome)
+            titulo, menu, fim_do_menu, botoes = p.evaluate("""() => {
+                const texto = document.createRange(), nav = document.querySelector('.nav').getBoundingClientRect();
+                texto.selectNodeContents(document.querySelector('.top h1'));
+                return [texto.getBoundingClientRect().right, nav.left, nav.right, document.querySelector('.top .icon').getBoundingClientRect().left];
+            }""")
+            if largura < 800:  # no celular, o menu fica embaixo
+                assert titulo <= botoes, (tela, largura, titulo, botoes)
+            else:
+                assert titulo <= menu and fim_do_menu <= botoes, (tela, largura, titulo, menu, fim_do_menu, botoes)
+
+
+def test_topo_congelado(pagina, tmp_path):
+    p = pagina
+    guardar_indicadores(tmp_path, datetime.now(BRASILIA))
+    incluir_conta(p, "Banco Azul", "384217")
+    for nome in ("Padaria", "Mercado", "Cinema", "Farmácia"):
+        lancar(p, "3250", nome, categoria="Alimentação")
+    medir = """() => ['.top h1', '.progress', '.band'].map(s => document.querySelector(s).getBoundingClientRect().top)"""
+    for largura in (320, 390, 848, 1280):
+        p.set_viewport_size(dict(width=largura, height=568))
+        for tela in ("hoje", "lancamentos", "indicadores", "ajustes"):
+            p.goto(f"/#{tela}")
+            expect(p.locator(f'.top a[href="#{tela}"]')).to_have_attribute("aria-current", "page")
+            p.evaluate("scrollTo(0, 0)")
+            p.wait_for_timeout(80)
+            antes = p.evaluate(medir)
+            p.evaluate("scrollTo(0, document.documentElement.scrollHeight)")
+            p.wait_for_timeout(80)
+            foto(p, f"congelado-{tela}-{largura}")
+            assert p.evaluate("scrollY") > 20, (tela, largura)
+            assert p.evaluate(medir) == pytest.approx(antes, abs=1), (tela, largura)
+            assert p.evaluate("""() => { const f = document.querySelector('.band'), r = f.getBoundingClientRect();
+                return f.contains(document.elementFromPoint(r.left + 30, r.top + r.height / 2)); }"""), (tela, largura)  # nada passa por cima da faixa
+    p.set_viewport_size(dict(width=844, height=390))  # celular deitado: congelar tomaria quase toda a tela
+    p.goto("/#lancamentos")
+    p.evaluate("scrollTo(0, 200)")
+    p.wait_for_timeout(80)
+    assert p.evaluate(medir)[0] < 0
+
+
+def guardar_indicadores(pasta, buscado):
+    """Como o servidor guardaria. A cotação é de dois dias atrás, às 18h de Brasília."""
+    antes = (datetime.now(BRASILIA) - timedelta(days=2)).replace(hour=18, minute=0, second=0, microsecond=0)
+    dia, busca = antes.date(), buscado.astimezone(timezone.utc).isoformat()
+    diaria = lambda v: [[(dia - timedelta(days=n)).isoformat(), round(v * (1 + (n % 9) / 100), 4)] for n in range(360, 0, -1)]
+    mensal = [[f"{2025 + (10 + n) // 12}-{(10 + n) % 12 + 1:02}-01", 4 + n / 10] for n in range(13)]
+    itens = {n: dict(valor=v, variacao=d, quando=antes.astimezone(timezone.utc).isoformat(), buscado=busca, serie=diaria(v))
+             for n, v, d in (("dolar", 5.7164, 0.74), ("euro", 6.0544, -0.43), ("ibovespa", 168104.04, 0), ("bitcoin", 289553, 5.71))}
+    itens |= {n: dict(valor=v, quando=dia.isoformat(), buscado=busca, serie=diaria(v)) for n, v in (("selic", 13.75), ("cdi", 13.65), ("poupanca", 0.6714))}
+    itens |= {n: dict(valor=5.2, no_mes=0.36, quando="2026-11-01", buscado=busca, serie=mensal) for n in ("ipca", "igpm", "inpc")}
+    itens["previsao"] = dict(valor=5.38, ano=2027, quando=dia.isoformat(), buscado=busca, serie=diaria(5.38))
+    (pasta / "indicadores.json").write_text(json.dumps(dict(fontes={}, itens=itens)), encoding="utf-8")
+    return antes
+
+
+def test_indicadores(pagina, tmp_path):
+    p = pagina
+    agora = datetime.now(BRASILIA)
+    antes = guardar_indicadores(tmp_path, agora)
+    p.goto("/#indicadores")
+    dolar = p.get_by_role("button", name="Dólar")
+    expect(dolar).to_contain_text("5,72")
+    expect(dolar).to_contain_text("▲ 0,74% no dia")
+    expect(dolar).to_contain_text(f"{antes:%d/%m} às 18:00")  # a hora da cotação, não a da busca
+    expect(p.get_by_role("button", name="Ibovespa")).to_contain_text(f"{antes:%d/%m} às 18:00")
+    expect(p.get_by_role("button", name="IGP-M")).to_contain_text("12 meses, até 11/2026")
+    expect(p.locator(".band")).to_contain_text(f"Última busca hoje às {agora:%H:%M}")
+    expect(p.locator(".principal, .ind")).to_have_count(12)
+    expect(p.locator(".notice")).to_have_count(0)
+    for largura in (320, 360, 390, 820, 960, 1280):
+        p.set_viewport_size(dict(width=largura, height=844))
+        foto(p, f"indicadores-cheia-{largura}")
+        assert p.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"), largura
+        assert p.evaluate("[...document.querySelectorAll('.nav a')].every(a => a.scrollWidth <= a.clientWidth && a.getBoundingClientRect().right <= innerWidth)"), largura
+    p.get_by_role("button", name="Bitcoin").click()
+    d = p.get_by_role("dialog", name="Bitcoin")
+    expect(d).to_contain_text("em 24 h")
+    expect(d.get_by_text("Hora da cotação").locator("..")).to_contain_text(f"{antes:%d/%m} às 18:00")
+    expect(d.get_by_text("Última busca").locator("..")).to_contain_text(f"Hoje às {agora:%H:%M}")
+    d.get_by_role("button", name="1 mês").click()
+    expect(d.get_by_role("button", name="1 mês")).to_have_attribute("aria-pressed", "true")
+    d.locator(".grafico").hover()
+    expect(d.locator(".datas strong")).to_contain_text("R$")
+    foto(p, "indicadores-janela")
+    d.get_by_role("button", name="Fechar").click()
+    expect(p.get_by_role("dialog")).to_have_count(0)
+
+
+def test_indicadores_atrasados_avisam(pagina, tmp_path):
+    p = pagina
+    p.goto("/#indicadores")
+    expect(p.get_by_text("Buscando os indicadores")).to_be_visible()
+    guardar_indicadores(tmp_path, datetime.now(BRASILIA) - timedelta(hours=3))
+    p.reload()
+    expect(p.locator(".notice")).to_contain_text("Sem resposta da fonte: Dólar, Euro, Ibovespa, Bitcoin.")
+    p.context.set_offline(True)
+    expect(p.locator(".notice")).to_contain_text("Sem conexão. Estes são os últimos números")
+    expect(p.get_by_role("button", name="Dólar")).to_contain_text("5,72")
 
 
 def test_sem_internet(pagina):

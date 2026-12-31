@@ -3,10 +3,10 @@ import { contasAtivas, estado, meusPendentes, mudar, sair } from "./estado.js";
 import { devolverFoco, janelaAjuste, janelaCategoria, janelaConta, janelaLancamento, janelaPendente, NOMES_DE_TIPO, TIPOS_DE_CONTA } from "./janelas.js";
 import { api, avisar, brl, ddmm, diaLongo, diasEntre, h, icone, maiuscula, nomeDoMes, partes, plural, somarMes, valoresEscondidos } from "./util.js";
 
-const faixa = (titulo, resumo, ...resto) => h("div", { class: "band" }, h("h2", {}, titulo), resumo && h("span", {}, resumo), resto);
-const coluna = (titulo, acao, ...resto) => h("section", {}, h("header", {}, h("h3", {}, titulo), acao), resto);
+export const faixa = (titulo, resumo, ...resto) => h("div", { class: "band" }, h("h2", {}, titulo), resumo && h("span", {}, resumo), resto);
+export const coluna = (titulo, acao, ...resto) => h("section", {}, h("header", {}, h("h3", {}, titulo), acao), resto);
 const link = (texto, foco, onclick, extra = {}) => h("button", { class: "link", "data-foco": foco, onclick, ...extra }, texto);
-const vazio = (texto) => h("p", { class: "vazio" }, texto);
+export const vazio = (texto) => h("p", { class: "vazio" }, texto);
 const linhaDeResumo = (rotulo, c) => h("div", {}, h("dt", {}, rotulo), h("dd", { class: c < 0 && "bad" }, brl(c)));
 const nomeDo = (l) => l.descricao || (l.tipo === "transferencia" ? `${l.valor < 0 ? l.conta : l.outra_conta} para ${l.valor < 0 ? l.outra_conta : l.conta}` : l.categoria || NOMES_DE_TIPO[l.tipo]);
 const etiqueta = (l) => l.categoria && h("span", { class: "tag", vars: { "--c": l.cor } }, l.categoria);

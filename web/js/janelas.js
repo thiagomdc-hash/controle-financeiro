@@ -11,7 +11,7 @@ export function devolverFoco() {
 }
 
 /** `salvar` lança erro para manter a janela aberta com a mensagem. */
-function janela({ titulo, campos, salvar, rotulo = "Salvar", excluir, solida }) {
+export function janela({ titulo, campos, salvar, rotulo = "Salvar", excluir, solida, larga }) {
   focoAoVoltar = document.activeElement?.dataset?.foco || focoAoVoltar;
   const erro = h("p", { class: "erro", role: "alert", hidden: true });
   const botao = salvar && h("button", { class: "btn primary" }, rotulo);
@@ -22,7 +22,7 @@ function janela({ titulo, campos, salvar, rotulo = "Salvar", excluir, solida }) 
     try { if (await acao() !== false) fechar(); } catch (e) { erro.textContent = e.message; erro.hidden = false; }
     d.querySelectorAll(".actions button").forEach((b) => { b.disabled = false; });
   };
-  const d = h("dialog", { "aria-label": titulo, ...(solida && { class: "solida" }) },
+  const d = h("dialog", { "aria-label": titulo, ...((solida || larga) && { class: larga ? "solida larga" : "solida" }) },
     h("form", { novalidate: true, onsubmit: (e) => { e.preventDefault(); if (salvar && !botao.disabled) tentar(salvar); } },
       h("h2", {}, titulo), campos, erro,
       h("div", { class: "actions" },

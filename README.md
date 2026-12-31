@@ -1,4 +1,4 @@
-# Controle financeiro
+# FinUp
 
 App pessoal de finanças: contas, lançamentos e transferências, com saldo sempre calculado. Funciona no computador e no celular, e aceita lançamentos sem internet.
 

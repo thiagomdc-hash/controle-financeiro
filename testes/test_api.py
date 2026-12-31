@@ -198,3 +198,12 @@ def test_versao_do_aparelho_muda_com_os_arquivos(app):
     c = TestClient(app, base_url=URL)
     texto = c.get("/sw.js").text
     assert "__VERSAO__" not in texto and "__ARQUIVOS__" not in texto
+
+
+def test_indicadores_so_com_login(app, config, monkeypatch):
+    (config.pasta / "indicadores.json").write_text(json.dumps(dict(fontes={}, itens=dict(dolar=dict(
+        valor=5.71, variacao=0.7, quando="2027-03-18T21:00:00+00:00", buscado="2027-03-18T21:05:00+00:00", serie=[["2027-03-17", 5.6]])))), encoding="utf-8")
+    assert TestClient(app, base_url=URL).get("/api/indicadores").status_code == 401
+    r = entrar(app, monkeypatch).get("/api/indicadores")
+    assert r.status_code == 200 and r.json()["itens"]["dolar"]["quando"] == "2027-03-18T21:00:00+00:00"
+    assert r.json()["itens"]["dolar"]["serie"] == [["2027-03-17", 5.6], ["2027-03-18", 5.71]]

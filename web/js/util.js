@@ -21,6 +21,7 @@ const DESENHOS = {
   contas: '<path d="M3 7h18v12H3zM3 11h18M7 15h3"/>',
   planos: '<path d="M5 21V4M5 5h13l-3 4 3 4H5"/>',
   relatorios: '<path d="M5 20v-6M12 20V4M19 20v-9"/>',
+  indicadores: '<path d="m3 17 6-6 4 4 8-9M15 6h6v6"/>',
   ajustes: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
   olho: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
   olhoFechado: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path d="M4 20 20 4"/>',
@@ -56,6 +57,11 @@ const formato = (iso, o) => new Intl.DateTimeFormat("pt-BR", { timeZone: "UTC", 
 export const maiuscula = (t) => t[0].toUpperCase() + t.slice(1);
 export const diaLongo = (iso) => maiuscula(formato(iso, { weekday: "long" }).replace("-feira", "") + ", " + formato(iso, { day: "numeric", month: "long" }));
 export const ddmm = (iso) => `${iso.slice(8)}/${iso.slice(5, 7)}`;
+/** Instante vindo do servidor, no horário de Brasília: "hoje às 18:00" ou "30/12 às 18:00". */
+export function diaEHora(instante) {
+  const d = new Date(instante), dia = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(d);
+  return `${dia === hojeAqui() ? "hoje" : ddmm(dia)} às ${new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit" }).format(d)}`;
+}
 export const nomeDoMes = (mes) => formato(mes + "-01", { month: "long" });
 export const diasNoMes = (mes) => new Date(Date.UTC(+mes.slice(0, 4), +mes.slice(5), 0)).getUTCDate();
 export const diasEntre = (a, b) => Math.round((utc(b) - utc(a)) / 864e5);

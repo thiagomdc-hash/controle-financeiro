@@ -195,6 +195,15 @@ dialog .grupo > span { font-size: 11px; line-height: 14px; color: #2b2b28; }
 .entrada h1 { font-weight: 300; font-size: 36px; line-height: 1.1; letter-spacing: -.045em; }
 .entrada p { margin: 12px 0 24px; color: var(--text-2); }
 .entrada .btn { display: inline-flex; align-items: center; }
+/* entre celular e tela larga, o título e o menu encolhem para caberem lado a lado */
+@media (min-width: 800px) and (max-width: 959px) {
+  .top h1 { font-size: 30px; }
+  .marca { width: 32px; height: 32px; }
+}
+@media (min-width: 800px) and (max-width: 1099px) { .nav { gap: 0; } .nav a { width: auto; padding: 0 5px; } }
+@media (min-width: 960px) and (max-width: 1099px) { .nav a { padding: 0 8px; } }
+@media (max-width: 799px) { .nav a { flex: 1 1 auto; } }
+@media (max-width: 374px) { .top h1 { font-size: 22px; } }
 @media (min-width: 800px) and (max-width: 1179px) { .hero { font-size: 52px; line-height: 72px; } .hero small { font-size: 22px; } }
 @media (max-width: 959px) {
   .top .btn.primary { width: 44px; padding: 0; font-size: 22px; font-weight: 300; }
@@ -217,3 +226,39 @@ header .link, li .link, .options .link { text-align: right; justify-content: fle
 h1:focus { outline: none; }
 .valor.bad { color: var(--bad-text); }
 dialog .nota { margin-top: 16px; }
+
+/* topo congelado: cabeçalho, linha do mês e faixa ficam parados. Em telas muito baixas, como o celular deitado, tudo rola */
+.topo { position: relative; z-index: 5; margin-top: -18px; padding-top: 18px; }
+.topo::before { content: ""; position: absolute; z-index: -1; inset: 0 0 8.5px; background: var(--paper); box-shadow: 0 0 0 100vmax var(--paper); clip-path: inset(0 -100vmax); }
+@media (min-height: 560px) {
+  html { scroll-padding-top: calc(var(--topo, 123px) + 60px); }
+  .topo { position: sticky; top: 0; }
+  .panel > .band { position: sticky; top: calc(var(--topo, 123px) - 8.5px); z-index: 2; }
+}
+
+/* indicadores */
+.principal { display: block; width: 100%; padding-bottom: 12px; text-align: left; }
+.principal b { font-size: 13px; font-weight: 600; }
+.principal .hero, .larga .hero { display: block; font-size: 52px; line-height: 64px; }
+.principal .hero small, .larga .hero small { font-size: 22px; }
+.principal .apoio { display: block; }
+.principal:hover b, .ind:hover b { text-decoration: underline; text-underline-offset: 3px; }
+.principal svg { display: block; width: 100%; height: 56px; margin-top: 10px; }
+.ind { display: grid; grid-template-columns: minmax(0, 1fr) 64px minmax(84px, auto); gap: 0 14px; align-items: center; width: 100%; min-height: 62px; padding: 10px 0; border-top: 1px solid var(--rule); text-align: left; font-size: 13px; line-height: 20px; }
+.ind b { display: block; font-weight: 600; }
+.ind small { display: block; font-size: 12px; line-height: 18px; font-weight: 400; color: var(--text-2); }
+.ind .valor { font-size: 15px; }
+.ind svg { width: 64px; height: 28px; }
+.traco { vector-effect: non-scaling-stroke; }
+.fonte { padding: 8px 0; border-top: 1px solid var(--rule); }
+dialog.larga { background: #f4f3ee; -webkit-backdrop-filter: none; backdrop-filter: none; }
+dialog.larga { width: min(560px, calc(100vw - 24px)); }
+.larga .hero { margin-top: 4px; }
+.grafico { position: relative; height: 170px; margin-top: 12px; touch-action: pan-y; }
+.grafico svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.grafico i { position: absolute; width: 10px; height: 10px; border: 1.5px solid var(--ink); border-radius: 50%; background: var(--now); transform: translate(-50%, -50%); }
+.grafico u { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--track); }
+.datas { display: flex; justify-content: space-between; gap: 8px; margin: 8px 0 10px; font-size: 12px; line-height: 18px; color: var(--text-2); }
+.datas strong { color: var(--ink); font-weight: 600; }
+.datas span:nth-child(2) { text-align: center; }
+@media (min-width: 800px) and (max-width: 1099px) { .ind { grid-template-columns: minmax(0, 1fr) auto; } .ind svg { display: none; } .principal .hero { font-size: 44px; } }
