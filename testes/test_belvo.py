@@ -226,6 +226,39 @@ def test_encerrados_outra_moeda_e_repetidos_nao_entram():
         (A, "TREASURY_BOND"): [dict(nome="Tesouro Selic 2029", valor=10010, vencimento="2029-03-01")]}
 
 
+def test_quantidade_e_cotacao_das_acoes():
+    acao = lambda **saldo: inv(tipo="VARIABLE_INCOME", nome="ABCD11", bruto=1050, **saldo)
+    detalhe = lambda i: belvo.separar([i])[A, "VARIABLE_INCOME"][0]["detalhe"]
+    assert detalhe(acao(quantidade=100.0, closing_price=10.5, purchase_unit_price=9.876, reference_date="2027-03-17T03:00:00Z")) == dict(
+        quantidade="100", cotacao=1050, cotacao_em="2027-03-17", pago=988)
+    assert detalhe(acao(quantidade="0.50000", closing_price=None, gross_unit_price=2100))["cotacao"] == 210000
+    assert detalhe(acao(quantidade=None, purchase_unit_price=0)) == dict(quantidade=None, cotacao=None, cotacao_em=None, pago=None)
+    assert "detalhe" not in belvo.separar([inv()])[A, "TREASURY_BOND"][0]
+
+
+def test_so_o_dinheiro_pede_conferencia(ana, servico):
+    """A data da cotação muda todo dia. Com o mesmo valor, o detalhe se atualiza sem perguntar."""
+    acao = lambda bruto, dia: inv(tipo="VARIABLE_INCOME", nome="ABCD11", bruto=bruto, quantidade=100, closing_price=bruto / 100, reference_date=dia)
+    servico.itens = [acao(1050, "2027-03-16")]
+    ligar(ana); marcar(ana, "VARIABLE_INCOME"); buscar(ana); gravar(ana)
+    servico.itens = [acao(1050, "2027-03-17")]
+    assert buscar(ana)["conferir"] == []
+    assert gravados(ana)[0]["itens"][0]["detalhe"]["cotacao_em"] == "2027-03-17"
+    servico.itens = [acao(1060, "2027-03-18")]
+    assert [(i["antes"], i["total"]) for i in buscar(ana)["conferir"]] == [(105000, 106000)]
+    assert gravados(ana)[0]["itens"][0]["detalhe"]["cotacao_em"] == "2027-03-17", "o gravado só muda depois de conferir"
+    servico.itens = [acao(1060, "2027-03-19")]
+    assert buscar(ana)["conferir"][0]["itens"][0]["detalhe"]["cotacao_em"] == "2027-03-19"
+
+
+def test_gravado_antes_do_detalhe_continua_funcionando(ana, config, servico):
+    servico.itens = [inv(tipo="VARIABLE_INCOME", nome="ABCD11", bruto=1050, quantidade=100, closing_price=10.5)]
+    ligar(ana); marcar(ana, "VARIABLE_INCOME"); buscar(ana); gravar(ana)
+    sql(config, "UPDATE investimentos SET itens=?", json.dumps([dict(nome="ABCD11", valor=105000, vencimento="2029-03-01")]))
+    assert "detalhe" not in gravados(ana)[0]["itens"][0]
+    assert buscar(ana)["conferir"] == [] and gravados(ana)[0]["itens"][0]["detalhe"]["quantidade"] == "100"
+
+
 def test_tipo_desconhecido_vira_outros():
     assert list(belvo.separar([inv(tipo="NOVIDADE")])) == [(A, "OUTROS")]
 

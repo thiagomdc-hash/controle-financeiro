@@ -8,10 +8,11 @@ import threading
 import unicodedata
 from contextlib import closing
 from datetime import datetime, timedelta
+from decimal import Decimal
 
 from . import belvo, datas, investimentos_simulados, pluggy
 from .banco import conectar, gravar
-from .conexao import TIPOS, Desconectou, Falha, PrecisaEntrar, disponivel, log
+from .conexao import TIPOS, Desconectou, Falha, PrecisaEntrar, centavos, disponivel, log
 from .config import Config
 from .regras import Recusa
 
@@ -206,6 +207,19 @@ def _herdar(con, usuario: int, servico: str, bancos: dict, grupos: dict) -> None
             con.execute(f"UPDATE mesmo_banco SET {servico}=? WHERE usuario_id=? AND {servico}=?", (iguais[0], usuario, velho))
 
 
+def _dinheiro(itens: list[dict]) -> list[tuple]:
+    """O que pede conferência. Cotação, quantidade e compras só acompanham."""
+    return [(i["nome"], i["valor"], i["vencimento"]) for i in itens]
+
+
+def _manter_compras(itens: list[dict], *antes: list[dict]) -> None:
+    """Quando as compras não vieram, valem as da última busca. Nome repetido não diz de qual é."""
+    unico = lambda lista, nome: iguais[0] if len(iguais := [i for i in lista if i["nome"] == nome]) == 1 else None
+    for i in itens:
+        if "compras" in i.get("detalhe", {}) and i["detalhe"]["compras"] is None and unico(itens, i["nome"]):
+            i["detalhe"]["compras"] = next((c for lista in antes if (velho := unico(lista, i["nome"])) and (c := velho.get("detalhe", {}).get("compras")) is not None), None)
+
+
 def _preparar(con, usuario: int, servico: str, cifrada: bytes, bancos: dict, grupos: dict) -> None:
     """Guarda o que mudou, só do que foi escolhido, à espera de conferência."""
     agora = datas._agora().isoformat()
@@ -233,15 +247,18 @@ def _preparar(con, usuario: int, servico: str, cifrada: bytes, bancos: dict, gru
                 problema = "instituicao"
                 continue
             quando = bancos[o["conexao"]]["quando"] or agora
-            novo = (sum(i["valor"] or 0 for i in itens), json.dumps(itens, ensure_ascii=False))
             atual = {l["situacao"]: l for l in con.execute("SELECT * FROM investimentos WHERE usuario_id=? AND servico=? AND conexao=? AND tipo=?", chave)}
-            igual = lambda s: s in atual and (atual[s]["total"], atual[s]["itens"]) == novo
+            guardados = {s: json.loads(l["itens"]) for s, l in atual.items()}
+            _manter_compras(itens, guardados.get("conferir", []), guardados.get("gravado", []))
+            novo = (sum(i["valor"] or 0 for i in itens), json.dumps(itens, ensure_ascii=False))
+            igual = lambda s: s in atual and _dinheiro(guardados[s]) == _dinheiro(itens)
+            detalhar = lambda s: con.execute("UPDATE investimentos SET quando=?, itens=? WHERE id=?", (quando, novo[1], atual[s]["id"]))
             if igual("conferir") and not igual("gravado"):
-                con.execute("UPDATE investimentos SET quando=? WHERE id=?", (quando, atual["conferir"]["id"]))
+                detalhar("conferir")
                 continue
             con.execute("DELETE FROM investimentos WHERE usuario_id=? AND servico=? AND conexao=? AND tipo=? AND situacao='conferir'", chave)
             if igual("gravado"):
-                con.execute("UPDATE investimentos SET quando=? WHERE id=?", (quando, atual["gravado"]["id"]))
+                detalhar("gravado")
             elif itens or "gravado" in atual:
                 con.execute("INSERT INTO investimentos (usuario_id,servico,conexao,tipo,instituicao,situacao,quando,total,itens) VALUES (?,?,?,?,?,'conferir',?,?,?)",
                             (*chave, bancos[o["conexao"]]["nome"], quando, *novo))
@@ -267,8 +284,28 @@ def diaria(config: Config, parar=lambda: False) -> None:
 
 # ---------- o que a tela usa ----------
 
+def resumir_compras(compras: list[dict], quantidade: str | None) -> dict:
+    """Quanto as compras e vendas somam e o preço médio, em centavos. Sem o histórico completo, não há preço médio."""
+    tem, custo, completo = Decimal(0), Decimal(0), True
+    for c in compras:
+        q = Decimal(c["quantidade"])
+        if not c["venda"]:
+            tem, custo = tem + q, custo + c["total"]
+        elif q > tem:  # vendeu o que não consta: falta o começo
+            tem, completo = tem - q, False
+        else:
+            tem, custo = tem - q, custo - custo * q / tem
+    completo = completo and tem > 0 and quantidade is not None and tem == Decimal(quantidade)
+    return dict(soma=f"{tem.normalize():f}", medio=centavos(custo / tem / 100) if completo else None)
+
+
+def _detalhado(item: dict) -> dict:
+    d = item.get("detalhe")
+    return item if not d or "compras" not in d else item | {"detalhe": d | resumir_compras(d["compras"] or [], d["quantidade"])}
+
+
 def _publico(l) -> dict:
-    return dict(id=l["id"], servico=l["servico"], conexao=l["conexao"], instituicao=l["instituicao"], tipo=l["tipo"], nome=TIPOS[l["tipo"]], quando=l["quando"], total=l["total"], itens=json.loads(l["itens"]))
+    return dict(id=l["id"], servico=l["servico"], conexao=l["conexao"], instituicao=l["instituicao"], tipo=l["tipo"], nome=TIPOS[l["tipo"]], quando=l["quando"], total=l["total"], itens=[_detalhado(i) for i in json.loads(l["itens"])])
 
 
 def gravados(con, usuario: int) -> list[dict]:

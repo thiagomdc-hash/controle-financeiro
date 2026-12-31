@@ -13,11 +13,22 @@ Situação: busca diária e telas aprovadas em 31/12/2026. A prévia das conexõ
 - **Sem contar em dobro.** Para cada conta do tipo Investimento feita à mão, o app pergunta se ela já aparece nos investimentos conectados. Sem resposta ou com "sim", ela fica fora do patrimônio; com "não", soma. Sem nenhum investimento gravado, toda conta manual vale.
 - **Valor bruto,** antes de imposto. Sem ele, vale o líquido e, depois, quantidade vezes preço. Sem nenhum, aparece "sem valor informado" e fica fora do total.
 - Posição encerrada (valor e quantidade zero) e moeda diferente de real não entram.
-- **Busca incompleta não vale.** Se uma página falhar, nada muda.
+- **Busca incompleta não vale.** Se uma página falhar, nada muda. As compras são a exceção: veja abaixo.
 - Banco com conexão vencida ou com falha no serviço não zera o investimento: fica o último valor e aparece um aviso. Banco ainda atualizando no Pluggy é tentado de novo em uma hora.
 - Um serviço fora do ar não atrapalha o outro.
 - Banco conectado de novo, com outro código e o mesmo nome, herda as escolhas e o valor, para não aparecer duas vezes.
 - Desmarcar um tipo tira o valor dele do app. Desconectar apaga a autorização e mantém o que já foi gravado.
+
+## Quantidade, cotação e compras
+Só para "Ações e fundos imobiliários". A prévia aprovada é `previa/detalhe-investimento.html`.
+
+- **Do Belvo:** quantidade, cotação com a data dela e, quando vier, o preço de compra. O acesso usado pelo app não oferece a lista de compras.
+- **Do Pluggy:** quantidade, cotação com a data dela e as compras e vendas. O app só pede as compras do que foi marcado.
+- **Conferência:** só mudança de dinheiro (nome, valor ou vencimento) pede conferência. Cotação, quantidade e compras se atualizam junto, sem perguntar.
+- **Preço médio:** custo das compras dividido pela quantidade. Venda reduz a quantidade e não muda o preço médio; vender tudo recomeça a conta. No mesmo dia, a compra vem antes da venda. Não inclui taxas nem desdobramentos, então não serve para o imposto de renda.
+- **Só aparece com o histórico completo:** as compras menos as vendas têm de bater com a quantidade atual, sem vender mais do que havia. Se não bater, o app avisa.
+- **O preço de cada compra sai do total pago** dividido pela quantidade, porque o preço informado pode ser o de um lote.
+- **Se as compras falharem,** o valor entra do mesmo jeito, ficam as compras da busca anterior e o app tenta de novo na próxima.
 
 ## O mesmo banco nos dois
 - O app compara os nomes sem acento e sem palavras comuns, como "banco" e "pessoa física". Se parecerem iguais, pergunta de onde trazer. Até a resposta, nada novo desse banco pode ser marcado nem gravado.
@@ -30,7 +41,7 @@ Situação: busca diária e telas aprovadas em 31/12/2026. A prévia das conexõ
 - A pessoa entra no site do Belvo. O app nunca vê senha do Belvo nem do banco.
 - Do Belvo, o servidor guarda só a autorização de renovar. Do Pluggy, os códigos que a pessoa colou: Client ID, Client Secret e o código de cada banco. O secreto nunca volta para a tela.
 - Tudo isso fica cifrado com `INVESTIMENTOS_CHAVE`, que fica no Portainer e não no banco nem nas cópias. As chaves de acesso, de 10 minutos no Belvo e 2 horas no Pluggy, nunca são gravadas.
-- O app só lê conexões e investimentos. Nada de lançamentos, contas ou documentos.
+- O app só lê conexões, investimentos e as compras e vendas deles. Nada de lançamentos da conta ou documentos.
 - Nenhum valor, nome de produto ou autorização vai para o registro do servidor.
 - O filtro vale para o FinUp. O Belvo e o Pluggy continuam com tudo o que foi autorizado no banco.
 

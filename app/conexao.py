@@ -66,7 +66,18 @@ def centavos(reais: Decimal | None) -> int | None:
     return None if reais is None else int((reais * 100).quantize(Decimal(1), ROUND_HALF_UP))
 
 
-def vencimento(v) -> str | None:
+def quantia(v) -> str | None:
+    """Quantidade como texto, sem arredondar. Zero ou nada: None."""
+    d = decimal(v)
+    return f"{d.normalize():f}" if d else None
+
+
+def preco(*valores) -> int | None:
+    """O primeiro preço informado, em centavos. Zero não é preço."""
+    return centavos(next((d for v in valores if (d := decimal(v))), None))
+
+
+def dia(v) -> str | None:
     try:
         return date.fromisoformat(str(v)[:10]).isoformat()
     except ValueError:

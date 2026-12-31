@@ -220,15 +220,49 @@ function conferir() {
     h("p", { class: "apoio nota" }, "O que você desmarcar continua aqui para outra hora.")));
 }
 
-const produtos = (g) => (g.itens.length ? h("ul", { class: "linhas" }, g.itens.map((i) => h("li", {}, h("div", { class: "linha" }, h("b", {}, i.nome),
-  h("span", { class: "valor" }, i.valor === null ? "Sem valor informado" : brl(i.valor)), i.vencimento && h("small", {}, `Vence em ${ddmm(i.vencimento)}/${i.vencimento.slice(0, 4)}`)))))
-  : vazio("Nenhum investimento deste tipo hoje."));
+const numero = (q) => Number(q).toLocaleString("pt-BR", { maximumFractionDigits: 8 });
+const diaCompleto = (d) => `${ddmm(d)}/${d.slice(0, 4)}`;
+const vezes = (d) => d?.quantidade && (d.cotacao === null ? `Quantidade: ${numero(d.quantidade)}` : `${numero(d.quantidade)} × ${brl(d.cotacao)}`);
+
+/** Na janela de Contas, "abre" liga o toque que mostra cotação e compras, um investimento por vez. */
+function produtos(g, abre) {
+  if (!g.itens.length) return vazio("Nenhum investimento deste tipo hoje.");
+  const lista = h("ul", { class: "linhas" }, g.itens.map((i, n) => {
+    const miolo = [h("b", {}, i.nome), h("span", { class: "valor" }, i.valor === null ? "Sem valor informado" : brl(i.valor)),
+      vezes(i.detalhe) && h("small", {}, vezes(i.detalhe)), i.vencimento && h("small", {}, `Vence em ${diaCompleto(i.vencimento)}`)];
+    if (!abre || !i.detalhe) return h("li", {}, h("div", { class: "linha" }, miolo));
+    const parte = h("div", { class: "compras", id: `compras-${g.id}-${n}`, hidden: true }, detalhe(i.detalhe, g.servico));
+    return h("li", { class: "abre" }, h("button", { type: "button", class: "linha", "aria-expanded": "false", "aria-controls": parte.id, onclick: (e) => {
+      const abrir = parte.hidden;
+      lista.querySelectorAll(".compras").forEach((c) => { c.hidden = true; });
+      lista.querySelectorAll("[aria-expanded]").forEach((b) => b.setAttribute("aria-expanded", "false"));
+      parte.hidden = !abrir;
+      e.currentTarget.setAttribute("aria-expanded", String(abrir));
+    } }, miolo), parte);
+  }));
+  return lista;
+}
+
+const PRIMEIRAS = 5;
+function detalhe(d, servico) {
+  const par = (nome, valor) => h("div", {}, h("dt", {}, nome), h("dd", {}, brl(valor)));
+  const precos = (nome, valor) => h("dl", { class: "stats" }, d.cotacao !== null && par(d.cotacao_em ? `Cotação de ${diaCompleto(d.cotacao_em)}` : "Cotação", d.cotacao), valor != null && par(nome, valor));
+  if (servico === "belvo") return [precos("Preço de compra informado", d.pago), h("p", { class: "apoio" }, "O Belvo não envia a data de cada compra.")];
+  if (!d.compras) return [precos(), h("p", { class: "apoio" }, "As compras ainda não vieram. O app tenta de novo na próxima busca.")];
+  if (!d.compras.length) return [precos(), h("p", { class: "apoio" }, "O banco não enviou as compras deste investimento.")];
+  const linhas = [...d.compras].reverse().map((c, n) => h("tr", { hidden: n >= PRIMEIRAS }, h("td", {}, diaCompleto(c.data), c.venda && h("small", {}, "Venda")), h("td", {}, `${numero(c.quantidade)} × ${brl(c.preco)}`), h("td", {}, brl(c.total))));
+  return [precos("Preço médio de compra", d.medio), h("h4", {}, d.compras.some((c) => c.venda) ? "Compras e vendas" : "Compras"),
+    h("table", {}, h("thead", {}, h("tr", {}, ["Data", "Quantidade × preço", "Total"].map((t) => h("th", { scope: "col" }, t)))), h("tbody", {}, linhas)),
+    linhas.length > PRIMEIRAS && h("button", { type: "button", class: "link", onclick: (e) => { linhas.forEach((l) => { l.hidden = false; }); e.currentTarget.closest("li").querySelector("button").focus({ preventScroll: true }); e.currentTarget.remove(); } }, `Ver todas as ${linhas.length}`),
+    d.medio === null && h("p", { class: "notice", vars: { "--c": "var(--partial)" } }, d.soma === d.quantidade || !d.quantidade ? "Histórico incompleto. Por isso o preço médio não aparece."
+      : `Histórico incompleto: as compras e vendas somam ${numero(d.soma)}, e a quantidade atual é ${numero(d.quantidade)}. Por isso o preço médio não aparece.`)];
+}
 
 /** Para a tela Contas. */
 export function investimentosGravados() {
   const l = estado.investimentos;
   if (!l?.length) return null;
-  const abrir = (g) => janela({ titulo: `${g.nome}: ${g.instituicao}`, larga: true, campos: [h("p", { class: "apoio" }, `Valor bruto, informado pelo ${NOME[g.servico]} ${diaEHora(g.quando)}.`), produtos(g)],
+  const abrir = (g) => janela({ titulo: `${g.nome}: ${g.instituicao}`, larga: true, campos: [h("p", { class: "apoio nota" }, `Valor bruto, informado pelo ${NOME[g.servico]} ${diaEHora(g.quando)}.${g.itens.some((i) => i.detalhe) ? " Toque em um investimento para ver os detalhes." : ""}`), produtos(g, true)],
     excluir: { rotulo: "Tirar do app", acao: () => mudar(() => api("DELETE", `investimentos/${g.id}`), `${g.nome}: fora do app`).then((ok) => { lido = 0; return ok; }) } });
   return [h("header", {}, h("h3", {}, "Investimentos"), h("a", { class: "link", href: "#investimentos" }, "Ver conexões")),
     h("ul", { class: "linhas" }, l.map((g) => h("li", {}, h("button", { class: "linha", "data-foco": `inv${g.id}`, onclick: () => abrir(g) },

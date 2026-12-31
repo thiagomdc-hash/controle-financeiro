@@ -1,17 +1,17 @@
 """Pluggy: confere os códigos do acesso pessoal e lê os investimentos.
 
-As regras estão em docs/plano-investimentos.md. Só leitura: a entrada (/auth), o banco (/items) e os investimentos.
+As regras estão em docs/plano-investimentos.md. Só leitura: a entrada (/auth), o banco (/items), os investimentos e as compras de cada ação.
 """
 import json
 import re
 from collections import Counter
 from datetime import date, timedelta
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, quote
 
 import httpx
 
 from . import conexao, datas
-from .conexao import Falha, PrecisaEntrar, centavos, cifrar, decifrar, decimal, em_ordem, limpo, vencimento
+from .conexao import Falha, PrecisaEntrar, centavos, cifrar, decifrar, decimal, dia, em_ordem, limpo, log, preco, quantia
 from .config import Config
 from .regras import Recusa
 
@@ -56,11 +56,11 @@ def _banco(http: httpx.Client, chave: dict, item: str) -> dict | None:
     return r.json()
 
 
-def _listar(http: httpx.Client, chave: dict, item: str) -> list[dict]:
+def _listar(http: httpx.Client, chave: dict, caminho: str, **pedido) -> list[dict]:
     """Todas as páginas ou nada."""
-    itens, pedido, vistos = [], dict(itemId=item), set()
+    itens, vistos = [], set()
     for _ in range(MAXIMO_DE_PAGINAS):
-        r = http.get(API + "/v2/investments", params=pedido, headers=chave)
+        r = http.get(API + caminho, params=pedido, headers=chave)
         if r.status_code != 200:
             raise Falha(f"investimentos respondeu {r.status_code}")
         d = r.json()
@@ -79,6 +79,7 @@ def ler(con, config: Config, usuario: int, cifrada: bytes) -> tuple[bytes, dict,
     """Autorização em uso, bancos e investimentos agrupados."""
     d = json.loads(decifrar(config, cifrada))
     bancos, itens = {}, []
+    com_compras = {l["conexao"] for l in con.execute("SELECT conexao FROM opcoes WHERE usuario_id=? AND servico='pluggy' AND tipo='VARIABLE_INCOME' AND escolhida=1", (usuario,))}
     with conexao.http() as http:
         chave = _entrar(http, d["client_id"], d["segredo"])
         for item in d["itens"]:
@@ -86,10 +87,36 @@ def ler(con, config: Config, usuario: int, cifrada: bytes) -> tuple[bytes, dict,
             if b is None:
                 continue
             estado = _estado(b)
-            meus = _listar(http, chave, item) if estado == "valida" else []
+            meus = _listar(http, chave, "/v2/investments", itemId=item) if estado == "valida" else []
             bancos[item] = dict(nome=_nome(b, meus), estado=estado, quando=_quando(b))
             itens += [i | dict(itemId=item) for i in meus]
+        _juntar_compras(http, chave, [i for i in itens if i["itemId"] in com_compras])
     return cifrada, bancos, separar(itens)
+
+
+def _juntar_compras(http: httpx.Client, chave: dict, itens: list[dict]) -> None:
+    """As compras são um complemento: se falharem, o valor entra do mesmo jeito e elas ficam para a próxima busca."""
+    for i in itens:
+        if _tipo(i) != "VARIABLE_INCOME" or not _entra(i):
+            continue
+        try:
+            i["compras"] = _compras(_listar(http, chave, f"/v2/investments/{quote(i['id'], safe='')}/transactions"))
+        except (Falha, httpx.HTTPError, ValueError, KeyError, TypeError) as e:
+            log.warning("pluggy: as compras não vieram (%s)", type(e).__name__)
+            return
+
+
+def _compras(movimentos: list[dict]) -> list[dict]:
+    """Só compras e vendas, da mais antiga para a mais nova. O preço sai do total pago, porque o informado pode ser o de um lote."""
+    lista = []
+    for m in {m["id"]: m for m in movimentos}.values():
+        quando, quantidade = dia(m.get("date")), decimal(str(m.get("quantity")).lstrip("-"))
+        if m.get("type") not in ("BUY", "SELL") or not quando or not quantidade:
+            continue
+        total = decimal(str(m.get("amount")).lstrip("-")) or quantidade * (decimal(m.get("value")) or 0)
+        if total:
+            lista.append(dict(data=quando, venda=m["type"] == "SELL", quantidade=quantia(quantidade), preco=centavos(total / quantidade), total=centavos(total)))
+    return sorted(lista, key=lambda c: (c["data"], c["venda"], c["quantidade"], c["total"]))
 
 
 # ---------- colar os códigos ----------
@@ -172,12 +199,18 @@ def _valor(i: dict) -> int | None:
     return centavos(next((v for v in opcoes if v is not None), None))
 
 
+def _entra(i: dict) -> bool:
+    return i.get("status") != "TOTAL_WITHDRAWAL" and i.get("currencyCode") in (None, "BRL") and not (_valor(i) == 0 and not decimal(i.get("quantity")))
+
+
 def separar(itens: list[dict]) -> dict[tuple[str, str], list[dict]]:
     """Agrupa por banco e tipo, sem repetidos, sem posições encerradas e só em reais."""
     grupos = {}
     for i in {i["id"]: i for i in itens}.values():
-        valor = _valor(i)
-        if i.get("status") == "TOTAL_WITHDRAWAL" or i.get("currencyCode") not in (None, "BRL") or (valor == 0 and not decimal(i.get("quantity"))):
+        if not _entra(i):
             continue
-        grupos.setdefault((i["itemId"], _tipo(i)), []).append(dict(nome=limpo(i.get("name"), i.get("code"), "Sem nome"), valor=valor, vencimento=vencimento(i.get("dueDate"))))
+        item = dict(nome=limpo(i.get("name"), i.get("code"), "Sem nome"), valor=_valor(i), vencimento=dia(i.get("dueDate")))
+        if _tipo(i) == "VARIABLE_INCOME":
+            item["detalhe"] = dict(quantidade=quantia(i.get("quantity")), cotacao=preco(i.get("value")), cotacao_em=dia(i.get("date")), compras=i.get("compras"))
+        grupos.setdefault((i["itemId"], _tipo(i)), []).append(item)
     return em_ordem(grupos)

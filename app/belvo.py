@@ -11,7 +11,7 @@ from urllib.parse import urlencode
 import httpx
 
 from . import conexao
-from .conexao import TIPOS, Desconectou, Falha, PrecisaEntrar, centavos, cifrar, decifrar, decimal, em_ordem, limpo, log, vencimento
+from .conexao import TIPOS, Desconectou, Falha, PrecisaEntrar, centavos, cifrar, decifrar, decimal, dia, em_ordem, limpo, log, preco, quantia
 from .config import Config
 
 ENTRADA, SERVICO = "https://auth.panorama.belvo.com/oauth2", "https://panorama-mcp.belvo.com/mcp"
@@ -153,5 +153,9 @@ def separar(itens: list[dict]) -> dict[tuple[str, str], list[dict]]:
         if i.get("currency") not in (None, "BRL") or (valor == 0 and not decimal(saldo.get("quantity"))):
             continue
         tipo = i.get("type") if i.get("type") in TIPOS else "OUTROS"
-        grupos.setdefault((i["connection_id"], tipo), []).append(dict(nome=limpo(i.get("product_name"), i.get("isin_number"), "Sem nome"), valor=valor, vencimento=vencimento(i.get("due_date"))))
+        item = dict(nome=limpo(i.get("product_name"), i.get("isin_number"), "Sem nome"), valor=valor, vencimento=dia(i.get("due_date")))
+        if tipo == "VARIABLE_INCOME":  # o Belvo não oferece a lista de compras neste acesso
+            item["detalhe"] = dict(quantidade=quantia(saldo.get("quantity")), cotacao=preco(saldo.get("closing_price"), saldo.get("gross_unit_price")),
+                                   cotacao_em=dia(saldo.get("reference_date")), pago=preco(saldo.get("purchase_unit_price")))
+        grupos.setdefault((i["connection_id"], tipo), []).append(item)
     return em_ordem(grupos)

@@ -506,6 +506,66 @@ def test_belvo_e_pluggy_juntos(pagina):
     expect(p.get_by_role("heading", name="Corretora Exemplo e Banco Digital Modelo")).to_be_visible()
 
 
+def test_detalhe_das_acoes(pagina):
+    p, grupo = pagina, "Ações e fundos imobiliários"
+    p.goto("/#investimentos")
+    p.locator(".servico", has_text="Pluggy").click()
+    p.get_by_role("dialog").get_by_role("button", name="Conectar").click()
+    p.get_by_label(grupo).check(timeout=10000)
+    p.get_by_role("button", name="Conexões").click()
+    p.locator(".servico", has_text="Belvo").click()
+    p.get_by_role("button", name="Entrar no Belvo").click()
+    expect(p.get_by_label(grupo)).to_have_count(2, timeout=10000)
+    for n in range(2):
+        p.get_by_label(grupo).nth(n).check()
+    expect(p.get_by_text("Entra na busca diária")).to_have_count(2)
+    p.get_by_role("button", name="Buscar agora").click()
+    expect(p.get_by_text("Novo no app")).to_have_count(2, timeout=10000)
+    expect(p.get_by_text("100 × R$ 10,50")).to_be_visible()
+    for largura in (1280, 800, 390, 320):
+        p.set_viewport_size(dict(width=largura, height=844))
+        assert p.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        foto(p, f"det-1-conferir-{largura}")
+    p.get_by_role("button", name="Gravar").click()
+    expect(p.get_by_text("investimentos gravados")).to_be_visible()
+    p.goto("/#contas")
+    p.get_by_role("button", name=grupo).filter(has_text="Banco Digital Modelo").click()
+    j = p.get_by_role("dialog")
+    linha = lambda nome: j.get_by_role("button", name=nome)
+    linha("DUAS11").click()
+    expect(j.get_by_text("R$ 10,08")).to_be_visible()
+    expect(j.locator("tbody tr:visible td:first-child")).to_have_text(["05/08/2026", "12/03/2026"])
+    linha("VEND4").click()
+    expect(linha("DUAS11")).to_have_attribute("aria-expanded", "false")
+    expect(j.locator("tbody tr:visible td:first-child").first).to_have_text("07/10/2026Venda")
+    expect(j.get_by_text("R$ 21,00")).to_be_visible()
+    for largura in (1280, 390, 320):
+        p.set_viewport_size(dict(width=largura, height=844))
+        assert j.evaluate("e => e.scrollWidth <= e.clientWidth")
+        assert j.evaluate("e => [...e.querySelectorAll('.linhas button')].every(b => !b.offsetHeight || b.offsetHeight >= 44)")
+        foto(p, f"det-2-venda-{largura}")
+    linha("PARC11").click()
+    expect(j.get_by_text("somam 30, e a quantidade atual é 80")).to_be_visible()
+    expect(j.locator(".compras:visible").get_by_text("Preço médio de compra")).to_have_count(0)
+    linha("MUIT11").click()
+    expect(j.locator("tbody tr:visible")).to_have_count(5)
+    foto(p, "det-3-muitas-320")
+    j.get_by_role("button", name="Ver todas as 14").click()
+    expect(j.locator("tbody tr:visible")).to_have_count(14)
+    expect(linha("MUIT11")).to_be_focused()
+    linha("NADA3").click()
+    expect(j.get_by_text("O banco não enviou as compras")).to_be_visible()
+    linha("NADA3").click()
+    expect(j.locator(".compras:visible")).to_have_count(0)
+    j.get_by_role("button", name="Fechar").click()
+    p.get_by_role("button", name=grupo).filter(has_text="Corretora Exemplo").click()
+    linha("EXEM11").click()
+    expect(j.get_by_text("O Belvo não envia a data de cada compra.").first).to_be_visible()
+    expect(j.get_by_text("R$ 9,87")).to_be_visible()
+    foto(p, "det-4-belvo-320")
+    assert p.erros == []
+
+
 def test_conferir_espera_a_resposta_sobre_banco_repetido(pagina):
     """Os testes do servidor cobrem quando ele desconfia. Aqui, só a tela: a pergunta que falta trava o Gravar."""
     p = pagina

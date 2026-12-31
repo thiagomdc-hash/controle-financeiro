@@ -28,7 +28,8 @@ class FalsoPluggy:
     def __init__(self):
         self.bancos = {P: banco_("Banco Novo")}
         self.itens, self.pedidos, self.segredo, self.pagina = [aplicacao()], [], SEGREDO, 2
-        self.recusa = self.quebrar = None
+        self.recusa = self.quebrar = self.quebrar_compras = None
+        self.compras = {}
 
     def __call__(self, pedido):
         caminho = pedido.url.path
@@ -44,10 +45,16 @@ class FalsoPluggy:
         if caminho.startswith("/items/"):
             i = caminho.removeprefix("/items/")
             return httpx.Response(200, json=self.bancos[i] | dict(id=i)) if i in self.bancos else httpx.Response(404, json=dict(codeDescription="ITEM_NOT_FOUND"))
-        assert caminho == "/v2/investments"
         q = pedido.url.params
-        meus, de = [i for i in self.itens if i["itemId"] == q["itemId"]], int(q.get("after", 0))
-        proxima = f"?itemId={q['itemId']}&after={de + self.pagina}" if de + self.pagina < len(meus) else None
+        if caminho.endswith("/transactions"):
+            if self.quebrar_compras:
+                return httpx.Response(self.quebrar_compras)
+            meus = self.compras.get(caminho.removeprefix("/v2/investments/").removesuffix("/transactions"), [])
+        else:
+            assert caminho == "/v2/investments"
+            meus = [i for i in self.itens if i["itemId"] == q["itemId"]]
+        de = int(q.get("after", 0))
+        proxima = f"?after={de + self.pagina}" if de + self.pagina < len(meus) else None
         return httpx.Response(200, json=dict(results=meus[de:de + self.pagina], next=proxima))
 
 
@@ -187,6 +194,91 @@ def test_nome_do_banco_quando_o_conector_e_generico(ana, falso):
     falso.itens = [aplicacao(institution=dict(name="BANCO REAL S.A.", number="1"))]
     ligar(ana)
     assert ver(ana)["opcoes"][0]["instituicao"] == "BANCO REAL S.A."
+
+
+# ---------- compras de ações e fundos imobiliários ----------
+
+def acao(nome="ABCD11", quantidade=100, cota=10.5, **resto):
+    return aplicacao(nome=nome, bruto=quantidade * cota, tipo="EQUITY", subtipo="STOCK", quantity=quantidade, value=cota, date="2027-03-17T03:00:00.000Z", dueDate=None) | resto
+
+
+def compra(dia, quantidade, preco, tipo="BUY", **resto):
+    return dict(id=f"{dia}{quantidade}{tipo}", date=f"{dia}T03:00:00.000Z", tradeDate=None, type=tipo, quantity=quantidade, value=preco, amount=quantidade and preco and quantidade * preco) | resto
+
+
+def com_compras(c, falso, *compras, **campos):
+    """Liga, escolhe, busca e devolve o detalhe do investimento."""
+    falso.itens = [acao(**campos)]
+    falso.compras = {falso.itens[0]["id"]: list(compras)}
+    ligar(c); marcar_p(c, "VARIABLE_INCOME")
+    return buscar(c)["conferir"][0]["itens"][0]["detalhe"]
+
+
+def test_compras_e_preco_medio(ana, falso):
+    d = com_compras(ana, falso, compra("2026-08-05", 40, 10.2), compra("2026-03-12", 60, 10))
+    assert (d["quantidade"], d["cotacao"], d["cotacao_em"]) == ("100", 1050, "2027-03-17")
+    assert d["compras"] == [dict(data="2026-03-12", venda=False, quantidade="60", preco=1000, total=60000), dict(data="2026-08-05", venda=False, quantidade="40", preco=1020, total=40800)]
+    assert (d["soma"], d["medio"]) == ("100", 1008)
+
+
+def test_todas_as_paginas_das_compras(ana, falso):
+    d = com_compras(ana, falso, *(compra(f"2026-{m:02}-10", 10, 10) for m in range(1, 11)))
+    assert len(d["compras"]) == 10 and d["medio"] == 1000
+
+
+@pytest.mark.parametrize("lista, quantidade, medio", [
+    ([("2026-02-03", 100, 20), ("2026-05-19", 50, 23), ("2026-10-07", 30, 24.1, "SELL")], 120, 2100),     # venda não muda o preço médio
+    ([("2026-02-03", 100, 20), ("2026-05-19", -100, 23, "SELL"), ("2026-10-07", 10, 30)], 10, 3000),      # vendeu tudo: recomeça. Venda com sinal também vale
+    ([("2026-02-03", 10, 20, "SELL"), ("2026-02-03", 30, 10)], 20, 1000),                                 # no mesmo dia, a compra vem antes
+    ([("2026-02-03", 0.1, 10), ("2026-02-04", 0.2, 10)], 0.3, 1000),                                      # frações sem erro de arredondamento
+    ([("2026-02-03", 3, 10.333)], 3, 1033),
+    ([("2026-09-14", 30, 95.5)], 80, None),                                                               # falta compra
+    ([("2026-02-03", 10, 20, "SELL"), ("2026-05-19", 30, 23)], 20, None),                                 # vendeu antes de comprar: falta o começo
+    ([("2026-02-03", 100, 20), ("2026-05-19", 5, 1, "INTEREST"), ("2026-05-20", 5, 1, "TAX")], 100, 2000),  # rendimento e imposto não são compra
+    ([("2026-02-03", 100, 20), ("2026-05-19", 20, None)], 120, None),                                     # compra sem preço não conta
+])
+def test_preco_medio_so_com_historico_completo(ana, falso, lista, quantidade, medio):
+    assert com_compras(ana, falso, *(compra(*l) for l in lista), quantidade=quantidade)["medio"] == medio
+
+
+def test_preco_vem_do_total_da_compra(ana, falso):
+    """Em lote, o preço informado pode ser o de várias unidades. O total é o que foi pago."""
+    d = com_compras(ana, falso, compra("2026-02-03", 100, 1000, amount=1000, priceFactor=100))
+    assert (d["compras"][0]["preco"], d["compras"][0]["total"], d["medio"]) == (1000, 100000, 1000)
+
+
+def test_banco_que_nao_envia_compras(ana, falso):
+    d = com_compras(ana, falso)
+    assert (d["compras"], d["medio"], d["quantidade"]) == ([], None, "100")
+
+
+def test_compras_so_do_que_foi_marcado(ana, falso):
+    falso.itens = [acao(), aplicacao()]
+    ligar(ana); marcar_p(ana)
+    d = buscar(ana)
+    assert "detalhe" not in d["conferir"][0]["itens"][0]
+    assert not [c for _, c in falso.pedidos if c.endswith("/transactions")], "ações não marcadas: nada de pedir as compras"
+    marcar_p(ana, "VARIABLE_INCOME"); buscar(ana)
+    assert len({c for _, c in falso.pedidos if c.endswith("/transactions")}) == 1, "do CDB marcado também não"
+
+
+def test_falha_nas_compras_nao_perde_o_valor_nem_o_que_ja_havia(ana, falso):
+    com_compras(ana, falso, compra("2026-03-12", 100, 10)); gravar(ana)
+    falso.quebrar_compras = 429
+    falso.itens = [acao(cota=11), acao("EFGH4")]
+    falso.pedidos.clear()
+    d = buscar(ana)
+    assert problema(d, "pluggy") is None and d["conferir"][0]["total"] == 215000 and d["conferir"][0]["antes"] == 105000
+    detalhes = {i["nome"]: i["detalhe"] for i in d["conferir"][0]["itens"]}
+    assert detalhes["ABCD11"]["medio"] == 1000 and detalhes["EFGH4"]["compras"] is None and detalhes["EFGH4"]["medio"] is None
+    assert len([c for _, c in falso.pedidos if c.endswith("/transactions")]) == 1, "depois da primeira falha, espera a próxima busca"
+
+
+def test_compra_nova_aparece_sem_conferir_quando_o_valor_nao_muda(ana, falso):
+    com_compras(ana, falso, compra("2026-03-12", 60, 10)); gravar(ana)
+    assert gravados(ana)[0]["itens"][0]["detalhe"]["medio"] is None
+    falso.compras[falso.itens[0]["id"]].append(compra("2026-08-05", 40, 10.2))
+    assert buscar(ana)["conferir"] == [] and gravados(ana)[0]["itens"][0]["detalhe"]["medio"] == 1008
 
 
 # ---------- quando algo falha ----------
