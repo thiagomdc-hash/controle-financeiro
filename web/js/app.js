@@ -4,7 +4,7 @@ import { devolverFoco, janelaLancamento } from "./janelas.js";
 import { investimentos } from "./investimentos.js";
 import { indicadores } from "./indicadores.js";
 import * as telas from "./telas.js";
-import { $, avisar, diasNoMes, esconderValores, h, hojeAqui, icone, nomeDoMes, plural, valoresEscondidos } from "./util.js";
+import { $, avisar, diasNoMes, esconderValores, h, hojeAqui, icone, nomeDoMes, plural, valoresEscondidos, versao } from "./util.js";
 
 const MENU = [["hoje", "Hoje"], ["lancamentos", "Lançamentos"], ["contas", "Contas"], ["planos", "Planos"], ["relatorios", "Relatórios"], ["indicadores", "Indicadores"]];
 const TITULOS = Object.fromEntries([...MENU, ["ajustes", "Ajustes"], ["investimentos", "Investimentos"]]);
@@ -68,7 +68,7 @@ function entrada() {
   return h("main", { class: "entrada" }, h("img", { src: "/icones/app.svg", alt: "", width: 96, height: 96 }), h("h1", {}, NOME), h("p", {}, "Quanto dá para gastar, o que vence e para onde foi o dinheiro."),
     erro && h("p", { class: "erro", role: "alert" }, erro),
     n > 0 && h("p", {}, `${plural(n, "lançamento guardado", "lançamentos guardados")} neste aparelho. O envio acontece quando quem lançou entrar.`),
-    h("a", { class: "btn primary", href: "/entrar" }, "Entrar com Google"));
+    h("a", { class: "btn primary", href: "/entrar" }, "Entrar com Google"), versao());
 }
 
 // O topo fica parado ao rolar. A faixa de cada tela para logo abaixo dele, por isso a altura precisa ser medida.

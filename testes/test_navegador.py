@@ -1,6 +1,7 @@
 """O app inteiro no Chrome. Rode só estes com: pytest -m navegador"""
 import json
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -633,3 +634,9 @@ def test_conferir_espera_a_resposta_sobre_banco_repetido(pagina):
         foto(p, f"rep-{largura}")
     p.get_by_role("button", name="Escolher de onde trazer").click()
     expect(p.get_by_role("group", name="De onde trazer Banco Exemplo")).to_be_visible()
+
+
+def test_versao_aparece_em_ajustes(pagina):
+    pagina.goto("/#ajustes")
+    expect(pagina.locator(".versao")).to_have_text(re.compile(r"^Versão [0-9a-f]{7}, de \d\d/\d\d/\d{4} às \d\d:\d\d$"))
+    foto(pagina, "versao-ajustes-390")

@@ -1,4 +1,5 @@
 import json
+import re
 import time
 
 import jwt
@@ -198,6 +199,14 @@ def test_versao_do_aparelho_muda_com_os_arquivos(app):
     c = TestClient(app, base_url=URL)
     texto = c.get("/sw.js").text
     assert "__VERSAO__" not in texto and "__ARQUIVOS__" not in texto
+
+
+def test_pagina_mostra_a_mesma_versao_guardada_no_aparelho(app):
+    c = TestClient(app, base_url=URL)
+    codigo = re.search(r"telas-([0-9a-f]{12})", c.get("/sw.js").text)[1]
+    pagina = c.get("/").text
+    assert "__VERSAO__" not in pagina
+    assert re.search(rf'<meta name="versao" content="{codigo[:7]}, de \d\d/\d\d/\d{{4}} às \d\d:\d\d">', pagina)
 
 
 def test_indicadores_so_com_login(app, config, monkeypatch):

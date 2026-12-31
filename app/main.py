@@ -6,6 +6,7 @@ import json
 import logging
 import threading
 from contextlib import asynccontextmanager, closing
+from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -427,12 +428,17 @@ def criar_app(config: Config) -> FastAPI:
 
     arquivos = sorted(p for p in WEB.rglob("*") if p.is_file() and p.name != "sw.js")
     resumo = hashlib.sha256(config.nome.encode())
-    for p in arquivos + [WEB / "sw.js"]:
+    # A versão muda com qualquer arquivo do app, até os que só rodam no servidor. A data é a do arquivo mais novo.
+    fontes = arquivos + [WEB / "sw.js"] + sorted(p for p in Path(__file__).parent.rglob("*") if p.suffix in (".py", ".sql"))
+    for p in fontes:
         resumo.update(p.read_bytes())
+    codigo = resumo.hexdigest()[:12]
+    data = datetime.fromtimestamp(max(p.stat().st_mtime for p in fontes), datas.BRASILIA)
+    versao = f"{codigo[:7]}, de {data:%d/%m/%Y} às {data:%H:%M}"
     lista = ["/" if p.name == "index.html" else "/" + p.relative_to(WEB).as_posix() for p in arquivos] + ["/manifest.webmanifest"]
-    trabalhador = (WEB / "sw.js").read_text(encoding="utf-8").replace("__VERSAO__", resumo.hexdigest()[:12]).replace("__ARQUIVOS__", json.dumps(lista))
+    trabalhador = (WEB / "sw.js").read_text(encoding="utf-8").replace("__VERSAO__", codigo).replace("__ARQUIVOS__", json.dumps(lista))
 
-    pagina = (WEB / "index.html").read_text(encoding="utf-8").replace("__NOME__", html.escape(config.nome))
+    pagina = (WEB / "index.html").read_text(encoding="utf-8").replace("__NOME__", html.escape(config.nome)).replace("__VERSAO__", versao)
 
     @app.get("/")
     def inicial():

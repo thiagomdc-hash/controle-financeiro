@@ -2,7 +2,7 @@
 import { investimentosGravados } from "./investimentos.js";
 import { contasAtivas, estado, meusPendentes, mudar, sair } from "./estado.js";
 import { devolverFoco, janelaAjuste, janelaCategoria, janelaConta, janelaLancamento, janelaPendente, NOMES_DE_TIPO, TIPOS_DE_CONTA } from "./janelas.js";
-import { api, avisar, brl, ddmm, diaLongo, diasEntre, h, icone, maiuscula, nomeDoMes, partes, plural, somarMes, valoresEscondidos } from "./util.js";
+import { api, avisar, brl, ddmm, diaLongo, diasEntre, h, icone, maiuscula, nomeDoMes, partes, plural, somarMes, valoresEscondidos, versao } from "./util.js";
 
 export const faixa = (titulo, resumo, ...resto) => h("div", { class: "band" }, h("h2", {}, titulo), resumo && h("span", {}, resumo), resto);
 export const coluna = (titulo, acao, ...resto) => h("section", {}, h("header", {}, h("h3", {}, titulo), acao), resto);
@@ -193,7 +193,7 @@ export const relatorios = porVir("Relatórios", "Aqui você vai ver para onde fo
 // ---------- ajustes ----------
 
 export function ajustes() {
-  if (estado.semRede) return [faixa("Ajustes", "Sem conexão"), h("div", { class: "largo" }, avisoSemRede())];
+  if (estado.semRede) return [faixa("Ajustes", "Sem conexão"), h("div", { class: "largo" }, avisoSemRede(), versao())];
   const categorias = (tipo) => h("ul", { class: "linhas" }, estado.categorias.filter((c) => c.tipo === tipo).map((c) => h("li", {},
     c.arquivada ? [h("div", { class: "linha" }, h("small", {}, `${c.nome}, arquivada`)), link("Reativar", `cat${c.id}`, () => mudar(() => api("POST", `categorias/${c.id}/reativar`), `${c.nome}: reativada`), { "aria-label": `Reativar: ${c.nome}` })]
       : h("button", { class: "linha", "data-foco": `cat${c.id}`, onclick: () => janelaCategoria(tipo, c) }, h("small", {}, h("span", { class: "tag", vars: { "--c": c.cor } }, c.nome))))));
@@ -213,6 +213,7 @@ export function ajustes() {
         h("p", { class: "notice", vars: { "--c": atrasada ? "var(--stopped)" : "var(--done)" } }, estado.ultimaCopia ? `Última cópia de segurança: ${ddmm(estado.ultimaCopia)}.${atrasada ? " Está atrasada: confira o servidor." : ""}` : "Ainda não há cópia de segurança. Confira o servidor."),
         h("header", {}, h("h3", {}, "Sua conta")),
         h("p", { class: "apoio" }, `${estado.usuario.nome}, ${estado.usuario.email}`),
-        link("Sair", "sair", () => sair().catch((e) => avisar(e.message))))),
+        link("Sair", "sair", () => sair().catch((e) => avisar(e.message))),
+        versao())),
   ];
 }

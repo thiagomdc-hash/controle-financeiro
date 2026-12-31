@@ -109,3 +109,6 @@ export function avisar(texto, desfazer) {
   clearTimeout(relogio);
   relogio = setTimeout(() => { a.hidden = true; }, desfazer ? 6000 : 2600);
 }
+
+/** Versão das telas abertas neste aparelho, que pode ser mais antiga que a do servidor. */
+export const versao = () => h("p", { class: "apoio versao" }, `Versão ${$('meta[name="versao"]').content}`);
