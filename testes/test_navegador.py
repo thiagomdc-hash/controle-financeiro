@@ -285,6 +285,19 @@ def test_indicadores_completam_sozinhos_na_primeira_busca(pagina, tmp_path):
     expect(p.locator(".principal, .ind")).to_have_count(12, timeout=15000)
 
 
+def test_indicadores_que_faltam_avisam(pagina, tmp_path):
+    p = pagina
+    guardar_indicadores(tmp_path, datetime.now(BRASILIA))
+    arquivo = tmp_path / "indicadores.json"
+    d = json.loads(arquivo.read_text(encoding="utf-8"))
+    for n in ("dolar", "euro", "bitcoin_usd"):
+        del d["itens"][n]
+    arquivo.write_text(json.dumps(dict(fontes=dict(cambio=dict(tentativa="2026-12-31T20:00:00+00:00")), itens=d["itens"])), encoding="utf-8")
+    p.goto("/#indicadores")
+    expect(p.locator(".notice")).to_contain_text("Não carregou: Dólar, Euro, Bitcoin. O app tenta de novo a cada 15 minutos.")
+    foto(p, "indicadores-faltam")
+
+
 def test_indicadores_atrasados_avisam(pagina, tmp_path):
     p = pagina
     p.goto("/#indicadores")
@@ -549,6 +562,30 @@ def test_topo_cabe_em_todas_as_larguras(pagina):
                 ruins.append((largura, tela, round(sobra, 1)))
         foto(pagina, f"topo-{largura}")
     assert not ruins, str(ruins)
+
+
+def test_avisa_quando_a_posicao_e_antiga(pagina):
+    p = pagina
+    p.goto("/#investimentos")
+    p.locator(".servico", has_text="Belvo").click()
+    p.get_by_role("button", name="Entrar no Belvo").click()
+    p.get_by_label("Fundos de investimento").check(timeout=10000)
+    p.get_by_role("button", name="Buscar agora").click()
+    aviso = p.get_by_text("O Belvo ainda tem a posição de")
+    expect(aviso).to_be_visible(timeout=10000)
+    for largura in (1280, 390, 320):
+        p.set_viewport_size(dict(width=largura, height=844))
+        assert p.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        foto(p, f"pos-1-conferir-{largura}")
+    p.get_by_role("button", name="Gravar").click()
+    expect(p.get_by_text("investimento gravado")).to_be_visible()
+    p.goto("/#contas")
+    grupo = p.get_by_role("button", name="Fundos de investimento")
+    expect(grupo).to_contain_text("posição de")
+    grupo.click()
+    expect(p.get_by_role("dialog").get_by_text("O Belvo ainda tem a posição de")).to_be_visible()
+    foto(p, "pos-2-janela-320")
+    assert p.erros == []
 
 
 def test_detalhe_das_acoes(pagina):

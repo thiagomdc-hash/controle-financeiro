@@ -1,4 +1,6 @@
 """Dados fictícios para o login simulado. O "Banco Exemplo" está nos dois serviços de propósito."""
+from datetime import timedelta
+
 from . import datas
 
 BANCOS = {"belvo": {"b1": "Banco Exemplo", "b2": "Corretora Exemplo"}, "pluggy": {"p1": "Banco Exemplo", "p2": "Banco Digital Modelo"}}
@@ -25,7 +27,12 @@ def _detalhe(servico: str, nome: str) -> dict:
                             dict(compras=[dict(data=dia, venda=q < 0, quantidade=str(abs(q)), preco=p, total=abs(q) * p) for dia, q, p in resto]))}
 
 
+def _posicao(nome: str) -> dict:
+    """Um fundo com posição parada há 20 dias, para o aviso aparecer."""
+    return dict(posicao=(datas.hoje() - timedelta(days=20)).isoformat()) if nome == "Fundo Exemplo Multimercado" else {}
+
+
 def dados(servico: str) -> tuple[dict, dict]:
     agora = datas._agora().isoformat()
     return ({c: dict(nome=n, estado="valida", quando=agora) for c, n in BANCOS[servico].items()},
-            {chave: [dict(nome=n, valor=v, vencimento=q) | _detalhe(servico, n) for n, v, q in itens] for chave, itens in GRUPOS[servico].items()})
+            {chave: [dict(nome=n, valor=v, vencimento=q) | _detalhe(servico, n) | _posicao(n) for n, v, q in itens] for chave, itens in GRUPOS[servico].items()})

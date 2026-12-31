@@ -28,6 +28,7 @@ class Falso:
                          dict(connection_id=B, institution=dict(name="b", display_name="Banco Exemplo"), status="valid", last_synced_at="2027-03-18T09:00:00Z")]
         self.itens, self.tokens, self.chamadas, self.renovacao, self.maximo = [inv()], [], [], "renova-0", 50
         self.recusar_token = self.quebrar_na = None
+        self.atualizados, self.resposta, self.ao_atualizar = [], dict(status="completed"), lambda: None
 
     def __call__(self, pedido: httpx.Request) -> httpx.Response:
         if pedido.url.path == "/oauth2/token":
@@ -50,6 +51,8 @@ class Falso:
             self.chamadas.append(nome)
             if nome == "list_connections":
                 r = dict(structuredContent=dict(items=self.conexoes, next_cursor=None))
+            elif nome == "refresh_connection":
+                r = self.atualizar(args)
             else:
                 de, n = int(args.get("cursor", 0)), args["page_size"]
                 if self.quebrar_na is not None and de >= self.quebrar_na:
@@ -61,6 +64,16 @@ class Falso:
                     r = dict(content=[dict(type="text", text=json.dumps(pagina))])
         return httpx.Response(200, headers={"content-type": "text/event-stream", "mcp-session-id": "s"},
                               text="event: message\ndata: " + json.dumps(dict(jsonrpc="2.0", id=m["id"], result=r)) + "\n\n")
+
+
+    def atualizar(self, args):
+        self.atualizados.append(args)
+        if isinstance(self.resposta, Exception):
+            raise self.resposta
+        if self.resposta["status"] in ("completed", "partial"):
+            next(c for c in self.conexoes if c["connection_id"] == args["connection_id"])["last_synced_at"] = "2027-03-18T10:00:00Z"
+            self.ao_atualizar()
+        return dict(content=[dict(type="text", text=json.dumps(self.resposta))])
 
 
 @pytest.fixture
@@ -480,7 +493,7 @@ def test_busca_uma_vez_por_dia(ana, config, servico, monkeypatch):
     agora = {"v": datetime(2027, 3, 18, 12, tzinfo=timezone.utc)}
     monkeypatch.setattr(datas, "_agora", lambda: agora["v"])
     ligar(ana)
-    quantas = lambda: servico.chamadas.count("list_connections")
+    quantas = lambda: servico.chamadas.count("open_finance_list_investments")
     antes = quantas()
     agora["v"] = datetime(2027, 3, 19, 12, tzinfo=timezone.utc)
     investimentos.diaria(config)
@@ -508,3 +521,74 @@ def test_registro_nao_leva_segredo_nem_valor(ana, servico, caplog):
     buscar(ana)
     for segredo in ("Produto secreto", "98765", "renova-", "acesso"):
         assert segredo not in caplog.text
+
+
+# ---------- o Belvo guarda uma cópia: o app precisa pedir a posição nova do banco ----------
+
+ONTEM = "2027-03-17T09:00:00Z"
+
+
+def envelhecer(servico, *conexoes):
+    for c in servico.conexoes:
+        if c["connection_id"] in (conexoes or (A, B)):
+            c["last_synced_at"] = ONTEM
+
+
+def test_pede_a_posicao_nova_antes_de_ler(ana, servico):
+    ligar(ana)
+    marcar(ana)
+    envelhecer(servico)
+    servico.ao_atualizar = lambda: servico.itens.__setitem__(0, inv(bruto=250))
+    d = buscar(ana)
+    assert servico.atualizados == [dict(connection_id=A, window="short")]  # só o banco escolhido, no limite maior
+    assert [i["total"] for i in d["conferir"]] == [25000]
+    assert d["conferir"][0]["quando"][:10] == "2027-03-18"
+
+
+def test_uma_atualizacao_por_dia_para_nao_gastar_o_limite(ana, servico, relogio):
+    ligar(ana)
+    marcar(ana)
+    buscar(ana)
+    assert servico.atualizados == []  # a cópia já é de hoje
+    envelhecer(servico)
+    servico.resposta = dict(status="failed", reason="x")
+    buscar(ana)
+    buscar(ana)
+    assert len(servico.atualizados) == 1  # falhou: não insiste no mesmo dia
+
+
+@pytest.mark.parametrize("resposta", [dict(status="partial"), dict(status="failed"), dict(status="unavailable"), dict(status="skipped", retry_after=9), dict(status="mfa_required"),
+                                      httpx.ReadTimeout("demorou")])
+def test_sem_posicao_nova_vale_a_copia(ana, servico, resposta):
+    ligar(ana)
+    marcar(ana)
+    envelhecer(servico)
+    servico.resposta = resposta
+    d = buscar(ana)
+    assert [i["total"] for i in d["conferir"]] == [10010]
+    assert problema(d) is None
+
+
+def test_autorizacao_nova_depois_de_esperar_o_banco(ana, servico):
+    """A autorização dura 10 minutos, e o banco pode demorar mais que isso."""
+    ligar(ana)
+    marcar(ana)
+    antes = len(servico.tokens)
+    envelhecer(servico)
+    buscar(ana)
+    assert len(servico.tokens) - antes == 2
+    buscar(ana)
+    assert situacao(ana) == "conectado"
+
+
+def test_mostra_de_que_dia_e_a_posicao(ana, servico):
+    ligar(ana)
+    servico.itens = [inv(reference_date="2027-03-01T12:00:00Z"), inv(nome="Tesouro IPCA", reference_date="2027-03-17T12:00:00Z")]
+    marcar(ana)
+    d = buscar(ana)
+    assert d["conferir"][0]["posicao"] == "2027-03-01"  # a mais antiga do grupo
+    gravar(ana)
+    assert gravados(ana)[0]["posicao"] == "2027-03-01"
+    servico.itens = [inv(), inv(nome="Tesouro IPCA")]
+    assert buscar(ana)["conferir"] == []  # mudar só a data não pede conferência
+    assert gravados(ana)[0]["posicao"] is None

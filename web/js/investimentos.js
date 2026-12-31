@@ -183,7 +183,7 @@ function trazer() {
   const lista = [dados.pares.map(repetido), [...porBanco(dados.opcoes).values()].filter(([o]) => !emPar(o.servico, o.conexao)).map((os) => [h("header", {}, h("h3", {}, os[0].instituicao), origem(os[0].servico)), caixas(os)])];
   const escolhidas = dados.opcoes.filter((o) => o.escolhida).length, avisos = ligados.map(avisoDe).filter(Boolean), falta = dados.pares.some((p) => !p.fonte);
   return h("div", { class: "cols" },
-    h("section", {}, dados.opcoes.length || dados.pares.length ? lista : [h("header", {}, h("h3", {}, "O que trazer")), vazio(dados.buscando ? "Vendo quais investimentos existem. Pode levar um minuto."
+    h("section", {}, dados.opcoes.length || dados.pares.length ? lista : [h("header", {}, h("h3", {}, "O que trazer")), vazio(dados.buscando ? "Vendo quais investimentos existem. Pode levar alguns minutos."
       : "Nenhum investimento encontrado. Confira no site do serviço se a sua corretora ou banco está conectado.")]),
     coluna("Como funciona", null,
       h("p", { class: "apoio" }, "O app busca uma vez por dia, a partir das 6h, só o que você marcou. Nada entra sem você conferir."),
@@ -200,14 +200,14 @@ function trazer() {
 // ---------- conferir ----------
 
 function conferir() {
-  if (!dados.conferir.length) return h("div", { class: "largo" }, vazio(dados.buscando ? "Buscando. Pode levar um minuto." : "Nada para conferir. Quando um valor mudar, ele aparece aqui."));
+  if (!dados.conferir.length) return h("div", { class: "largo" }, vazio(dados.buscando ? "Buscando no banco. Pode levar alguns minutos." : "Nada para conferir. Quando um valor mudar, ele aparece aqui."));
   const vao = dados.conferir.filter((i) => !fora.has(i.id)), antes = vao.reduce((s, i) => s + (i.antes ?? 0), 0), depois = vao.reduce((s, i) => s + i.total, 0);
   const ids = vao.map((i) => i.id), falta = dados.pares.some((p) => !p.fonte && dados.conferir.some((i) => i.conexao === p[i.servico]));
   return h("div", { class: "cols" },
     h("section", {}, [...porBanco(dados.conferir).values()].flatMap((is) => [h("header", {}, h("h3", {}, is[0].instituicao), origem(is[0].servico)),
       is.map((i) => caixa(`i${i.id}`, !fora.has(i.id), i.nome, i.antes === null ? "Novo no app" : `Antes: ${brl(i.antes)}`, brl(i.total),
         (sim) => { fora[sim ? "delete" : "add"](i.id); redesenhar(); }))])),
-    coluna("Detalhes", null, dados.conferir.map((i) => [h("div", { class: "dia" }, i.nome), produtos(i)])),
+    coluna("Detalhes", null, dados.conferir.map((i) => [h("div", { class: "dia" }, i.nome), avisoDaPosicao(i), produtos(i)])),
     coluna("O que será gravado", null, h("dl", { class: "stats" },
       h("div", {}, h("dt", {}, "Antes"), h("dd", {}, brl(antes))), h("div", {}, h("dt", {}, "Depois"), h("dd", {}, brl(depois)))),
     falta && h("p", { class: "notice nota", role: "status", vars: { "--c": "var(--partial)" } }, "Um banco parece estar no Belvo e no Pluggy. Diga de onde trazer antes de gravar, para o dinheiro não contar duas vezes."),
@@ -219,6 +219,11 @@ function conferir() {
     }, !ids.length || falta),
     h("p", { class: "apoio nota" }, "O que você desmarcar continua aqui para outra hora.")));
 }
+
+/** O serviço pode ter lido hoje uma posição que o banco não atualiza há dias. */
+const DIAS_DE_FOLGA = 5; // fim de semana prolongado
+const antiga = (g) => g.posicao && (new Date(estado.hoje) - new Date(g.posicao)) / 864e5 > DIAS_DE_FOLGA;
+const avisoDaPosicao = (g) => antiga(g) && h("p", { class: "notice nota", vars: { "--c": "var(--partial)" } }, `O ${NOME[g.servico]} ainda tem a posição de ${diaCompleto(g.posicao)}. Confira no banco antes de confiar neste valor.`);
 
 const numero = (q) => Number(q).toLocaleString("pt-BR", { maximumFractionDigits: 8 });
 const diaCompleto = (d) => `${ddmm(d)}/${d.slice(0, 4)}`;
@@ -262,11 +267,11 @@ function detalhe(d, servico) {
 export function investimentosGravados() {
   const l = estado.investimentos;
   if (!l?.length) return null;
-  const abrir = (g) => janela({ titulo: `${g.nome}: ${g.instituicao}`, larga: true, campos: [h("p", { class: "apoio nota" }, `Valor bruto, informado pelo ${NOME[g.servico]} ${diaEHora(g.quando)}.${g.itens.some((i) => i.detalhe) ? " Toque em um investimento para ver os detalhes." : ""}`), produtos(g, true)],
+  const abrir = (g) => janela({ titulo: `${g.nome}: ${g.instituicao}`, larga: true, campos: [h("p", { class: "apoio nota" }, `Valor bruto, informado pelo ${NOME[g.servico]} ${diaEHora(g.quando)}.${g.itens.some((i) => i.detalhe) ? " Toque em um investimento para ver os detalhes." : ""}`), avisoDaPosicao(g), produtos(g, true)],
     excluir: { rotulo: "Tirar do app", acao: () => mudar(() => api("DELETE", `investimentos/${g.id}`), `${g.nome}: fora do app`).then((ok) => { lido = 0; return ok; }) } });
   return [h("header", {}, h("h3", {}, "Investimentos"), h("a", { class: "link", href: "#investimentos" }, "Ver conexões")),
     h("ul", { class: "linhas" }, l.map((g) => h("li", {}, h("button", { class: "linha", "data-foco": `inv${g.id}`, onclick: () => abrir(g) },
-      h("b", {}, g.nome), h("span", { class: "valor" }, brl(g.total)), h("small", {}, `${g.instituicao}, ${diaEHora(g.quando)}`))))),
+      h("b", {}, g.nome), h("span", { class: "valor" }, brl(g.total)), h("small", {}, `${g.instituicao}, ${antiga(g) ? `posição de ${diaCompleto(g.posicao)}` : diaEHora(g.quando)}`))))),
     h("dl", { class: "stats" }, h("div", {}, h("dt", {}, "Total investido"), h("dd", {}, brl(l.reduce((s, g) => s + g.total, 0))))),
     h("p", { class: "apoio" }, "Entra no patrimônio total. Não soma no saldo das contas.")];
 }

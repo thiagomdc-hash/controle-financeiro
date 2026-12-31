@@ -13,6 +13,8 @@ Situação: busca diária e telas aprovadas em 31/12/2026. A prévia das conexõ
 - **Sem contar em dobro.** Para cada conta do tipo Investimento feita à mão, o app pergunta se ela já aparece nos investimentos conectados. Sem resposta ou com "sim", ela fica fora do patrimônio; com "não", soma. Sem nenhum investimento gravado, toda conta manual vale.
 - **Valor bruto,** antes de imposto. Sem ele, vale o líquido e, depois, quantidade vezes preço. Sem nenhum, aparece "sem valor informado" e fica fora do total.
 - Posição encerrada (valor e quantidade zero) e moeda diferente de real não entram.
+- **O Belvo guarda uma cópia e só busca no banco quando o app pede.** Antes de ler, o app pede a posição nova de cada banco escolhido, no máximo uma vez por dia: o limite é de 30 pedidos por mês, e cada um pode levar minutos. Sem resposta do banco, vale a cópia.
+- **De que dia é o valor.** Se a posição que veio do Belvo tiver mais de 5 dias, o app mostra a data em Contas e avisa em Conferir.
 - **Busca incompleta não vale.** Se uma página falhar, nada muda. As compras são a exceção: veja abaixo.
 - Banco com conexão vencida ou com falha no serviço não zera o investimento: fica o último valor e aparece um aviso. Banco ainda atualizando no Pluggy é tentado de novo em uma hora.
 - Um serviço fora do ar não atrapalha o outro.

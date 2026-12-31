@@ -305,7 +305,9 @@ def _detalhado(item: dict) -> dict:
 
 
 def _publico(l) -> dict:
-    return dict(id=l["id"], servico=l["servico"], conexao=l["conexao"], instituicao=l["instituicao"], tipo=l["tipo"], nome=TIPOS[l["tipo"]], quando=l["quando"], total=l["total"], itens=[_detalhado(i) for i in json.loads(l["itens"])])
+    itens = json.loads(l["itens"])
+    return dict(id=l["id"], servico=l["servico"], conexao=l["conexao"], instituicao=l["instituicao"], tipo=l["tipo"], nome=TIPOS[l["tipo"]], quando=l["quando"], total=l["total"], itens=[_detalhado(i) for i in itens],
+                posicao=min((i["posicao"] for i in itens if i.get("posicao")), default=None))
 
 
 def gravados(con, usuario: int) -> list[dict]:

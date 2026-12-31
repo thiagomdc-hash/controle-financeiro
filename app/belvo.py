@@ -6,16 +6,19 @@ import base64
 import hashlib
 import json
 import secrets
+from datetime import datetime
 from urllib.parse import urlencode
 
 import httpx
 
-from . import conexao
+from . import conexao, datas
 from .conexao import TIPOS, Desconectou, Falha, PrecisaEntrar, centavos, cifrar, decifrar, decimal, dia, em_ordem, limpo, log, preco, quantia
 from .config import Config
 
 ENTRADA, SERVICO = "https://auth.panorama.belvo.com/oauth2", "https://panorama-mcp.belvo.com/mcp"
 PAGINA, MAXIMO_DE_PAGINAS = 20, 500
+ESPERA = 600  # segundos: o banco pode levar vários minutos para responder ao Belvo
+_pedidos: dict[tuple, object] = {}  # dia do último pedido de posição nova, por banco
 
 
 def ficha(config: Config) -> dict:
@@ -79,10 +82,10 @@ class _Servico:
         self._enviar("initialize", dict(protocolVersion="2025-06-18", capabilities={}, clientInfo=dict(name="finup", version="1")))
         self._enviar("notifications/initialized", aviso=True)
 
-    def _enviar(self, metodo: str, params: dict | None = None, aviso=False):
+    def _enviar(self, metodo: str, params: dict | None = None, aviso=False, espera=60):
         self.numero += 1
         corpo = {"jsonrpc": "2.0", "method": metodo} | ({"params": params} if params else {}) | ({} if aviso else {"id": self.numero})
-        r = self.http.post(SERVICO, json=corpo, headers=self.cabecalhos)
+        r = self.http.post(SERVICO, json=corpo, headers=self.cabecalhos, timeout=espera)
         if r.status_code not in (200, 202):
             raise Falha(f"consulta respondeu {r.status_code}")
         if sessao := r.headers.get("mcp-session-id"):
@@ -119,6 +122,42 @@ class _Servico:
         raise Falha("a lista não terminou")
 
 
+    def atualizar(self, banco: str) -> str:
+        """Pede ao banco a posição de hoje. A janela curta gasta menos do limite mensal."""
+        r = self._enviar("tools/call", dict(name="refresh_connection", arguments=dict(connection_id=banco, window="short")), espera=ESPERA)
+        d = r.get("structuredContent") or {} if not r.get("isError") else {}
+        texto = "".join(c.get("text", "") for c in r.get("content") or [])
+        return str(d.get("status") or (json.loads(texto).get("status") if texto.startswith("{") else None) or "sem resposta")[:20]
+
+
+def _de_antes(c: dict) -> bool:
+    try:
+        return datetime.fromisoformat(c["last_synced_at"]).astimezone(datas.BRASILIA).date() < datas.hoje()
+    except (KeyError, TypeError, ValueError):
+        return True
+
+
+def _atualizar(config: Config, acesso: str, escolhidos: set[str]) -> bool:
+    """O Belvo guarda uma cópia e só busca no banco quando alguém pede. São 30 pedidos por mês: no máximo um por dia para cada banco escolhido.
+
+    Sem resposta do banco, vale a cópia. Devolve se algum pedido foi feito."""
+    pediu = False
+    with conexao.http() as http:
+        s = _Servico(http, acesso)
+        for c in s.listar("list_connections"):
+            chave = (config.banco, c["connection_id"])
+            if c["connection_id"] not in escolhidos or c.get("status") != "valid" or not _de_antes(c) or _pedidos.get(chave) == datas.hoje():
+                continue
+            pediu, _pedidos[chave] = True, datas.hoje()
+            try:
+                como = s.atualizar(c["connection_id"])
+            except (Falha, httpx.HTTPError, ValueError, AttributeError) as e:
+                como = type(e).__name__
+            if como != "completed":
+                log.warning("belvo: a posição nova de um banco não veio inteira (%s)", como)
+    return pediu
+
+
 def _ler_tudo(acesso: str) -> tuple[list[dict], list[dict]]:
     with conexao.http() as http:
         s = _Servico(http, acesso)
@@ -128,6 +167,9 @@ def _ler_tudo(acesso: str) -> tuple[list[dict], list[dict]]:
 def ler(con, config: Config, usuario: int, cifrada: bytes) -> tuple[bytes, dict, dict]:
     """Autorização em uso, bancos e investimentos agrupados."""
     cifrada, acesso = _renovar(con, config, usuario, cifrada)
+    escolhidos = {l["conexao"] for l in con.execute("SELECT conexao FROM opcoes WHERE usuario_id=? AND servico='belvo' AND escolhida=1", (usuario,))}
+    if escolhidos and _atualizar(config, acesso, escolhidos):
+        cifrada, acesso = _renovar(con, config, usuario, cifrada)  # a espera pode ter passado dos 10 minutos da chave
     conexoes, itens = _ler_tudo(acesso)
     return cifrada, bancos(conexoes), separar(itens)
 
@@ -154,6 +196,8 @@ def separar(itens: list[dict]) -> dict[tuple[str, str], list[dict]]:
             continue
         tipo = i.get("type") if i.get("type") in TIPOS else "OUTROS"
         item = dict(nome=limpo(i.get("product_name"), i.get("isin_number"), "Sem nome"), valor=valor, vencimento=dia(i.get("due_date")))
+        if posicao := dia(saldo.get("reference_date")):
+            item["posicao"] = posicao
         if tipo == "VARIABLE_INCOME":  # o Belvo não oferece a lista de compras neste acesso
             item["detalhe"] = dict(quantidade=quantia(saldo.get("quantity")), cotacao=preco(saldo.get("closing_price"), saldo.get("gross_unit_price")),
                                    cotacao_em=dia(saldo.get("reference_date")), pago=preco(saldo.get("purchase_unit_price")))
