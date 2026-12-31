@@ -38,7 +38,7 @@ Os testes de tela usam o Chrome instalado. Para pular: `-m "not navegador"`.
 5. Publique o app no Google ou inclua os seus e-mails como usuários de teste.
 
 ### 2. Portainer
-1. Em **Stacks > Add stack > Repository**, informe o repositório do GitHub. O arquivo é `docker-compose.yml`.
+1. Em **Stacks > Add stack > Repository**, informe o repositório do GitHub. O arquivo é `docker-compose.yml` e a referência, `refs/heads/main`. Como o repositório é privado, ligue a autenticação com o seu usuário e um token do GitHub (**Settings > Developer settings > Fine-grained tokens**), com acesso só a este repositório e permissão **Contents: Read-only**. O token vence: sem um novo, o app segue no ar, mas não atualiza.
 2. Preencha as variáveis de [.env.exemplo](.env.exemplo). `REDE_CADDY` é o nome da rede em que o seu Caddy está (veja em **Networks**).
 3. Clique em **Deploy the stack**.
 

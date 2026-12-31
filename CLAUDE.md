@@ -1,0 +1,38 @@
+# Controle financeiro: combinados
+
+App pessoal de finanças. Leia antes de mexer:
+- `PROMPT-INICIAL.md`: o pedido original, com as regras do dinheiro e as fases.
+- `docs/plano-fase-1.md`: as regras ajustadas e aprovadas. **Onde divergir do pedido original, vale este.**
+- `DESIGN.md`: o visual. Nada de cor, tamanho ou sombra fora dele.
+- `README.md`: como rodar, testar, publicar e restaurar.
+
+## Como trabalhar
+- Fale em português simples, sem jargão.
+- Uma fase por vez. No fim, mostre as telas, diga o que foi testado e espere a aprovação.
+- Tela nova: antes de programar, mostre uma prévia clicável no visual do app, em 1280 px e 390 px.
+- Se algo mudar o que será feito, pergunte. Se for detalhe, escolha, diga o que escolheu e siga.
+- Regra de dinheiro sempre com teste automático, escrito antes do código.
+- Nunca use dados financeiros reais nem peça senhas, chaves ou tokens na conversa.
+
+## Git
+- Ao começar: `git pull`. Ao terminar: salve e envie, se a pessoa pedir. O projeto é usado em mais de um computador.
+- Os registros usam o e-mail privado do GitHub, nunca o da empresa. Em computador novo, antes do primeiro commit:
+  `git config user.email "320259690+thiagomdc-hash@users.noreply.github.com"`
+
+## Testes
+```powershell
+.venv\Scripts\python -m pytest -q -n 4
+node --test testes/fila.test.mjs
+```
+
+## Decisões que não estão no código
+- Nome do app ainda a decidir. O provisório vem da variável `APP_NOME`.
+- Servidor com Portainer, domínio e Caddy já existentes.
+- Sem botão para baixar o banco inteiro: ele tem os dados de todas as pessoas. Cada uma baixa só o próprio CSV.
+
+## Situação (atualize ao avançar)
+Em 30/12/2026:
+- **Fase 1:** programada. Testes e montagem no Docker passam no GitHub. Aprovação final pendente.
+- **Publicação:** em andamento. Falta saber o endereço do app e se o Caddy roda em contêiner, e em qual rede. Se ele estiver direto no servidor, o `docker-compose.yml` precisa mudar.
+- **Ainda não testado:** login real do Google, Caddy e instalação num celular.
+- **Fase 2** (contas que se repetem, "Livre no mês" e Hoje completa): não começou. A prévia aprovada da tela Hoje é `previa/hoje.html`.
