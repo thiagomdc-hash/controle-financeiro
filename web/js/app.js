@@ -12,11 +12,37 @@ const TELAS = { ...telas, indicadores, investimentos };
 const NOME = document.title;
 const atual = () => (location.hash.slice(1) in TITULOS ? location.hash.slice(1) : "hoje");
 
+/** Traz os dados e, se houver, a versão nova do app. Recarregar sozinho não basta: as telas ficam guardadas no aparelho. */
+let atualizando = false;
+async function atualizar() {
+  atualizando = true;
+  desenhar();
+  await acordar();
+  if (!estado.semRede) {
+    try {
+      const r = await navigator.serviceWorker?.getRegistration();
+      await r?.update();
+      const nova = r?.installing || r?.waiting;
+      if (nova) await new Promise((pronto) => {
+        nova.addEventListener("statechange", () => ["activated", "redundant"].includes(nova.state) && pronto());
+        setTimeout(pronto, 10000);
+      });
+    } catch { /* sem a versão nova, os dados novos já valem */ }
+    try { sessionStorage.setItem("atualizou", "1"); } catch { /* só não aparece o aviso */ }
+    location.reload();
+    return;
+  }
+  atualizando = false;
+  desenhar();
+  avisar("Sem conexão. Tente de novo quando a internet voltar.");
+}
+
 function cabecalho(qual) {
   return h("header", { class: "top" },
     h("img", { class: "marca", src: "/icones/marca.svg", alt: "", width: 40, height: 40 }),
     h("h1", { tabindex: "-1" }, TITULOS[qual]),
     h("nav", { class: "nav", "aria-label": "Telas" }, MENU.map(([id, nome]) => h("a", { href: `#${id}`, "data-foco": `menu-${id}`, "aria-current": qual === id && "page" }, icone(id), nome))),
+    h("button", { class: "icon", "data-foco": "atualizar", "aria-label": "Atualizar a página", "aria-busy": String(atualizando), disabled: atualizando, onclick: atualizar }, icone("atualizar")),
     h("button", { class: "icon", "data-foco": "olho", "aria-label": "Esconder os valores", "aria-pressed": String(valoresEscondidos()),
       onclick: () => { esconderValores(!valoresEscondidos()); desenhar(); } }, icone(valoresEscondidos() ? "olhoFechado" : "olho")),
     h("a", { class: "icon", href: "#ajustes", "data-foco": "ajustes", "aria-label": "Ajustes", "aria-current": ["ajustes", "investimentos"].includes(qual) && "page" }, icone("ajustes")),
@@ -76,9 +102,10 @@ setInterval(() => {
 }, 30000);
 
 await acordar();
+try { if (sessionStorage.getItem("atualizou")) { sessionStorage.removeItem("atualizou"); avisar("Atualizado"); } } catch { /* sem armazenamento */ }
 navigator.storage?.persist?.();
 if ("serviceWorker" in navigator) {
   const tinha = Boolean(navigator.serviceWorker.controller);
-  navigator.serviceWorker.addEventListener("controllerchange", () => { if (tinha) avisar("O app foi atualizado. Feche e abra para usar a versão nova."); });
+  navigator.serviceWorker.addEventListener("controllerchange", () => { if (tinha && !atualizando) avisar("Há uma versão nova. Toque em atualizar, no topo."); });
   navigator.serviceWorker.register("/sw.js").catch(() => { /* sem isso o app funciona, só não abre sem rede */ });
 }

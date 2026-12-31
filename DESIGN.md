@@ -75,7 +75,7 @@ Fonte única: **Hanken Grotesk**, variável, licença OFL. Sirva os arquivos do 
 | Papel | Tamanho / linha | Peso | Espaçamento |
 |---|---|---|---|
 | Relógio, número herói | 84 / 96 | 200 | -0,045em |
-| Título da tela | 36 / 1,1 (abaixo de 960 px, 30; abaixo de 375 px, 22) | 300 | -0,045em |
+| Título da tela | 36 / 1,1 (abaixo de 960 px, 30; de 430, 26; de 390, 24; de 375, 20 e sem o símbolo) | 300 | -0,045em |
 | Título de período, como o mês | 27 / 44 (celular 22) | 300 | -0,035em |
 | Número de resumo | 30 / 34 | 300 | -0,02em |
 | Número em lista de destaque | 24 / 28 | 400 | -0,02em |

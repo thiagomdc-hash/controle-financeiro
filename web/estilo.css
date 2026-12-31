@@ -145,6 +145,8 @@ dialog .btn { min-height: 36px; font-size: 12.5px; }
 /* ---------- deste app, só com os tokens do guia ---------- */
 svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .top .plus { display: none; }
+.icon[aria-busy=true] svg { animation: girar 1s linear infinite; }
+@keyframes girar { to { transform: rotate(360deg); } }
 .icon[aria-current] svg { padding: 0; border-radius: 50%; box-shadow: 0 0 0 7px var(--paper), 0 0 0 9px var(--now); }
 .progress s { position: absolute; top: 3px; width: 1px; height: 10px; background: var(--track); }
 .hero .cifra { margin-right: 8px; }
@@ -201,9 +203,11 @@ dialog .grupo > span { font-size: 11px; line-height: 14px; color: #2b2b28; }
   .marca { width: 32px; height: 32px; }
 }
 @media (min-width: 800px) and (max-width: 1099px) { .nav { gap: 0; } .nav a { width: auto; padding: 0 5px; } }
-@media (min-width: 960px) and (max-width: 1099px) { .nav a { padding: 0 8px; } }
+@media (min-width: 960px) and (max-width: 1099px) { .nav a { padding: 0 6px; } }
 @media (max-width: 799px) { .nav a { flex: 1 1 auto; } }
-@media (max-width: 374px) { .top h1 { font-size: 22px; } }
+@media (max-width: 429px) { .top h1 { font-size: 26px; } }
+@media (max-width: 389px) { .top h1 { font-size: 24px; } }
+@media (max-width: 374px) { .top h1 { font-size: 20px; } .top .marca { display: none; } }
 @media (min-width: 800px) and (max-width: 1179px) { .hero { font-size: 52px; line-height: 72px; } .hero small { font-size: 22px; } }
 @media (max-width: 959px) {
   .top .btn.primary { width: 44px; padding: 0; font-size: 22px; font-weight: 300; }

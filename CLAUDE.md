@@ -39,5 +39,6 @@ Em 31/12/2026:
 - **Ainda não testado:** login real do Google e instalação num celular.
 - **Aba Indicadores:** programada, com testes. `INDICADORES=0` desliga a busca na internet, e os testes usam isso.
 - **Investimentos conectados (Belvo e Pluggy):** programados, com testes. Os dois reais foram lidos em 31/12/2026, no computador da pessoa. O Pluggy não disse o nome do banco, e o app reconheceu a repetição pelos investimentos. Falta conferir os totais com os bancos e testar no app publicado, com `INVESTIMENTOS_CHAVE`.
-- **Detalhe das ações e fundos imobiliários** (quantidade, cotação, compras e preço médio): programado, com testes e dados fictícios. Falta ver se os bancos reais enviam as compras e publicar.
+- **Detalhe das ações e fundos imobiliários** (quantidade, cotação, compras e preço médio): programado, com testes e dados fictícios. No ar desde 31/12/2026. Falta ver se os bancos reais enviam as compras.
+- **Ícone de atualizar** (topo de todas as telas): traz os dados e a versão nova do app. Programado, com testes. Falta publicar.
 - **Fase 2** (contas que se repetem, "Livre no mês" e Hoje completa): não começou. A prévia aprovada da tela Hoje é `previa/hoje.html`.

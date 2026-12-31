@@ -506,6 +506,50 @@ def test_belvo_e_pluggy_juntos(pagina):
     expect(p.get_by_role("heading", name="Corretora Exemplo e Banco Digital Modelo")).to_be_visible()
 
 
+def test_atualizar_a_pagina(pagina, servidor):
+    p = pagina
+    incluir_conta(p, "Carteira", "10000")
+    botao = p.get_by_role("button", name="Atualizar a página")
+    # outro aparelho muda os dados; o ícone traz a mudança e continua na mesma tela
+    p.evaluate("""async () => { const d = await (await fetch('/api/inicio')).json();
+        await fetch('/api/contas', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Usuario': d.usuario.id },
+          body: JSON.stringify({ nome: 'Conta de outro aparelho', tipo: 'corrente', dia_a_dia: true, saldo_inicial: 500, data_inicial: d.hoje }) }) }""")
+    p.goto("/#contas")
+    p.evaluate("window.antiga = true")
+    botao.click()
+    expect(p.get_by_text("Atualizado")).to_be_visible()
+    assert p.evaluate("window.antiga === undefined && location.hash === '#contas'")
+    expect(p.get_by_text("Conta de outro aparelho")).to_be_visible()
+    # versão nova no servidor: a página só recarrega depois de recebê-la
+    p.context.route("**/sw.js", lambda r: r.fulfill(response=(x := r.fetch()), body=x.text().replace("telas-", "telas-nova-")))
+    botao.click()
+    p.wait_for_function("caches.keys().then((n) => n.length === 1 && n[0].startsWith('telas-nova-'))")
+    expect(p.get_by_text("Atualizado")).to_be_visible()
+    # sem internet: avisa e não perde a tela
+    p.context.set_offline(True)
+    botao.click()
+    expect(p.get_by_text("Sem conexão. Tente de novo quando a internet voltar.")).to_be_visible()
+    expect(botao).to_be_enabled()
+    p.context.set_offline(False)
+
+
+def test_topo_cabe_em_todas_as_larguras(pagina):
+    """Título, menu e ícones lado a lado, sem um cobrir o outro."""
+    ruins = []
+    for largura in (320, 360, 375, 390, 430, 799, 800, 860, 959, 960, 1024, 1099, 1100, 1280):
+        pagina.set_viewport_size(dict(width=largura, height=844))
+        for tela in ("hoje", "lancamentos", "indicadores", "investimentos"):
+            pagina.goto(f"/#{tela}")
+            sobra = pagina.evaluate("""() => { const r = document.createRange(), c = (e) => e.getBoundingClientRect(); r.selectNodeContents(document.querySelector('.top h1'));
+                const t = c(r), icones = [...document.querySelectorAll('.top .icon, .top .btn')].map(c), nav = c(document.querySelector('.nav'));
+                const ao = innerWidth >= 800 ? [nav.left - t.right, icones[0].left - nav.right] : [icones[0].left - t.right];
+                return Math.min(...ao, innerWidth - Math.max(...icones.map((i) => i.right)), ...icones.map((i) => i.width - 44)); }""")
+            if sobra < 0:
+                ruins.append((largura, tela, round(sobra, 1)))
+        foto(pagina, f"topo-{largura}")
+    assert not ruins, str(ruins)
+
+
 def test_detalhe_das_acoes(pagina):
     p, grupo = pagina, "Ações e fundos imobiliários"
     p.goto("/#investimentos")
