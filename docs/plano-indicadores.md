@@ -9,14 +9,14 @@ Situação: prévia (`previa/indicadores.html`) e regras aprovadas em 30/12/2026
 - **Hora sempre visível.** Dólar, euro, Ibovespa e bitcoin mostram o dia e a hora da cotação. Os outros mostram a data ou o mês a que se referem. No pé de cada coluna fica a hora da última busca, e a janela do indicador mostra as duas coisas.
 - A hora da cotação é a que a fonte informa, no horário de Brasília. Nunca é a hora em que a tela abriu.
 - **A cada 15 minutos:** dólar, euro, Ibovespa e bitcoin. **Uma vez por dia:** o resto e o histórico dos gráficos.
-- **Se a fonte falhar,** fica o último valor, com a hora dele e um aviso na tela. O app tenta de novo em 15 minutos.
+- **Se a fonte falhar,** fica o último valor, com a hora dele e um aviso na tela. O app tenta de novo em 15 minutos. O que nunca chegou é citado num aviso, em vez de sumir.
 - Quem busca é o servidor. Nenhum dado das pessoas vai para as fontes. Não há chave nem cadastro.
 - Subir ou cair não tem cor: só ▲ e ▼.
 
 ## Fontes
 | Indicador | Fonte |
 |---|---|
-| Dólar e euro, em reais; bitcoin, em dólares | AwesomeAPI |
+| Dólar e euro, em reais; bitcoin, em dólares | AwesomeAPI. A reserva é o Yahoo Finance, sem a variação de 24 horas do bitcoin |
 | Ibovespa | B3. O histórico vem do Yahoo Finance, que também é a reserva do valor |
 | Selic, CDI, poupança, IPCA, IGP-M, INPC | Banco Central, séries 432, 4389, 195, 433, 189 e 188 |
 | Previsão do IPCA: do ano corrente até junho, do ano seguinte a partir de julho | Banco Central, boletim Focus |

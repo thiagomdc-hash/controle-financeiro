@@ -23,14 +23,14 @@ const GRUPOS = [
 ];
 
 const QUANTOS = GRUPOS.flatMap((g) => g.itens).length;
-let dados = null, tentativa = 0, pressa = 12;
+let dados = null, faltam = [], tentativa = 0, pressa = 12;
 
 /** Pede ao servidor o que ele já tem guardado. A tela só é redesenhada se ainda estiver aberta. */
 async function atualizar() {
   if (Date.now() - tentativa < 55000) return;
   tentativa = Date.now();
   try {
-    dados = (await api("GET", "indicadores")).itens;
+    ({ itens: dados, faltam } = await api("GET", "indicadores"));
   } catch (e) {
     if (e.status) carregar();
     return;
@@ -50,7 +50,7 @@ function grande(x) {
   return [x.antes && h("small", { class: "cifra" }, x.antes), inteiro, h("small", {}, `${resto ? "," + resto : ""}${ehCotacao(x) ? "" : "%"}`)];
 }
 const seta = (v) => `${v > 0 ? "▲ " : v < 0 ? "▼ " : ""}${porcento(Math.abs(v))}`;
-const variou = (x) => `${seta(x.variacao)} ${x.periodo ?? "no dia"}`;
+const variou = (x) => (x.variacao === null ? "" : `${seta(x.variacao)} ${x.periodo ?? "no dia"}`);
 const mesAno = (iso) => `${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
 const dataDe = (x, iso) => (x.tipo === "mensal" ? mesAno(iso) : `${ddmm(iso)}/${iso.slice(0, 4)}`);
 const comMaiuscula = (t) => t[0].toUpperCase() + t.slice(1);
@@ -145,6 +145,8 @@ export function indicadores() {
   return [
     faixa("Mercado e economia", `Última busca ${diaEHora(buscas.at(-1))}`),
     aviso && h("p", { class: "notice", vars: { "--c": "var(--partial)" }, role: "status" }, aviso),
+    !semRede && faltam.length > 0 && h("p", { class: "notice", vars: { "--c": "var(--partial)" }, role: "status" },
+      `Não carregou: ${GRUPOS.flatMap((g) => g.itens).filter((i) => faltam.includes(i.id)).map((i) => i.nome).join(", ")}. O app tenta de novo a cada 15 minutos.`),
     h("div", { class: "cols" }, grupos.map((g) => coluna(g.titulo, null, g.itens.map((x, i) => {
       const comum = { "data-foco": `ind-${x.id}`, onclick: () => abrir(x) };
       if (i === 0) return h("button", { class: "principal", ...comum }, h("b", {}, x.nome), h("span", { class: "hero num" }, grande(x)),

@@ -28,12 +28,16 @@ class Fontes:
         self.pedidos, self.fora = [], ()
         moeda = lambda bid, pct: dict(bid=bid, pctChange=pct, timestamp=segundos(2026, 12, 30, 21, 0, 2))
         historico = lambda v: [dict(bid=v, timestamp=segundos(2026, 12, 30, 21)), dict(bid="5.0", timestamp=segundos(2026, 12, 29, 21)), dict(bid="4.0", timestamp=segundos(2025, 6, 1, 21))]
+        # nas moedas, o Yahoo marca cada dia pela meia-noite de Londres, que ainda é a véspera em Brasília
+        reserva = lambda v, pct: dict(chart=dict(result=[dict(meta=dict(regularMarketPrice=v, regularMarketChangePercent=pct, regularMarketTime=int(segundos(2026, 12, 30, 20))),
+            timestamp=[int(segundos(2026, 7, 1, 23)), int(segundos(2026, 12, 29))], indicators=dict(quote=[dict(close=[v, v])]))]))
         self.respostas = {
             "json/last/": dict(USDBRL=moeda("5.7164", "0.745494"), EURBRL=moeda("6.0544", "-0.43"), BTCUSD=moeda("50955.07", "5.958")),
             "daily/USD": historico("5.71"), "daily/EUR": historico("6.05"), "daily/BTC-USD": historico("50900"),
             "b3.com.br": dict(TradgFlr=dict(date="2026-12-30", scty=dict(lstQtn=[
                 dict(closPric=168283.63, dtTm="10:02:01", prcFlcn=0.03), dict(closPric=168104.04, dtTm="18:20:00", prcFlcn=-0.0718)]))),
-            "yahoo": dict(chart=dict(result=[dict(
+            "USDBRL=X": reserva(5.71, 0.19), "EURBRL=X": reserva(6.04, -0.18), "BTC-USD?": reserva(50800, 1.9),
+            "%5EBVSP": dict(chart=dict(result=[dict(
                 meta=dict(regularMarketPrice=168104.05, regularMarketChangePercent=-0.072, regularMarketTime=int(segundos(2026, 12, 30, 21, 20))),
                 timestamp=[int(segundos(2026, 12, 28, 13)), int(segundos(2026, 12, 29, 13)), int(segundos(2026, 12, 30, 13))],
                 indicators=dict(quote=[dict(close=[168000.0, None, 168104.05])]))])),
@@ -122,7 +126,7 @@ def test_rapidos_a_cada_15_minutos_e_o_resto_por_dia(tmp_path, fontes):
 
 def test_fonte_fora_do_ar_mantem_o_ultimo_valor_com_a_hora_dele(tmp_path, fontes):
     indicadores.atualizar(tmp_path, fontes, AGORA)
-    fontes.fora = ("awesomeapi",)
+    fontes.fora = ("awesomeapi", "=X", "BTC-USD?")
     depois = AGORA + timedelta(hours=1)
     indicadores.atualizar(tmp_path, fontes, depois)
     itens = ler(tmp_path, depois)
@@ -143,10 +147,36 @@ def test_ibovespa_usa_a_reserva(tmp_path, fontes):
     assert ibov["valor"] == 168104.05 and ibov["quando"] == "2026-12-30T21:20:00+00:00" and not ibov["atrasado"]
 
 
+def test_moedas_usam_a_reserva(tmp_path, fontes):
+    """A AwesomeAPI pode recusar o servidor. Sem reserva, dólar, euro e bitcoin sumiam da tela."""
+    fontes.fora = ("awesomeapi",)
+    indicadores.atualizar(tmp_path, fontes, AGORA)
+    itens = ler(tmp_path)
+    assert [itens[n]["valor"] for n in ("dolar", "euro", "bitcoin_usd")] == [5.71, 6.04, 50800]
+    assert itens["dolar"]["variacao"] == 0.19 and itens["dolar"]["quando"] == "2026-12-30T20:00:00+00:00"
+    assert itens["bitcoin_usd"]["variacao"] is None  # a do Yahoo não é a de 24 horas
+    assert itens["dolar"]["serie"] == [["2026-07-02", 5.71], ["2026-12-29", 5.71], ["2026-12-30", 5.71]]
+
+
+def test_uma_moeda_sem_reserva_nao_derruba_as_outras(tmp_path, fontes):
+    fontes.fora = ("awesomeapi", "EURBRL=X")
+    indicadores.atualizar(tmp_path, fontes, AGORA)
+    assert {"dolar", "bitcoin_usd"} <= set(ler(tmp_path)) and "euro" not in ler(tmp_path)
+    assert indicadores.ler(tmp_path, AGORA)["faltam"] == ["euro"]
+
+
+def test_diz_o_que_nunca_chegou(tmp_path, fontes):
+    assert indicadores.ler(tmp_path, AGORA)["faltam"] == []  # ainda nem buscou
+    fontes.fora = ("awesomeapi", "=X", "BTC-USD?", "sgs.433/")
+    indicadores.atualizar(tmp_path, fontes, AGORA)
+    assert indicadores.ler(tmp_path, AGORA)["faltam"] == ["dolar", "euro", "bitcoin_usd", "ipca", "juro_real"]
+
+
 @pytest.mark.parametrize("ruim", ["abc", "NaN", "0", "-5", None])
 def test_resposta_estranha_nao_estraga_o_que_ja_havia(tmp_path, fontes, ruim):
     indicadores.atualizar(tmp_path, fontes, AGORA)
     fontes.respostas["json/last/"]["USDBRL"]["bid"] = ruim
+    fontes.respostas["USDBRL=X"]["chart"]["result"][0]["meta"]["regularMarketPrice"] = ruim
     indicadores.atualizar(tmp_path, fontes, AGORA + timedelta(minutes=20))
     assert ler(tmp_path)["dolar"]["valor"] == 5.7164
 

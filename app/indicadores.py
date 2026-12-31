@@ -26,6 +26,10 @@ def _pedir(url: str):
     return r.json()
 
 
+def _motivo(e: Exception) -> str:
+    return f"resposta {e.response.status_code}" if isinstance(e, httpx.HTTPStatusError) else type(e).__name__
+
+
 # ---------- leitura das respostas ----------
 
 def _numero(v) -> float:
@@ -62,21 +66,47 @@ def _por_dia(pontos, agora) -> list:
 
 # ---------- fontes: cada uma devolve {indicador: campos} ----------
 
+def _yahoo(pedir, codigo="%5EBVSP"):
+    return pedir(f"https://query1.finance.yahoo.com/v8/finance/chart/{codigo}?range=1y&interval=1d")["chart"]["result"][0]
+
+
+MOEDAS = {"dolar": ("USDBRL", "USDBRL=X"), "euro": ("EURBRL", "EURBRL=X"), "bitcoin_usd": ("BTCUSD", "BTC-USD")}
+
+
 def _cambio(pedir, agora):
-    r = pedir("https://economia.awesomeapi.com.br/json/last/USD-BRL,EUR-BRL,BTC-USD")
-    return {nome: dict(valor=_preco(r[par]["bid"]), variacao=_numero(r[par]["pctChange"]), quando=_instante(r[par]["timestamp"]).isoformat())
-            for nome, par in (("dolar", "USDBRL"), ("euro", "EURBRL"), ("bitcoin_usd", "BTCUSD"))}
+    try:
+        r = pedir("https://economia.awesomeapi.com.br/json/last/USD-BRL,EUR-BRL,BTC-USD")
+        return {nome: dict(valor=_preco(r[par]["bid"]), variacao=_numero(r[par]["pctChange"]), quando=_instante(r[par]["timestamp"]).isoformat())
+                for nome, (par, _) in MOEDAS.items()}
+    except Exception as e:
+        log.warning("Câmbio: a AwesomeAPI não respondeu (%s). Usando a reserva.", _motivo(e))
+    itens = {}
+    for nome, (_, codigo) in MOEDAS.items():
+        try:
+            m = _yahoo(pedir, codigo)["meta"]
+            # no bitcoin, a variação do Yahoo não é a de 24 horas que a tela promete
+            variacao = None if nome == "bitcoin_usd" else _numero(m["regularMarketChangePercent"])
+            itens[nome] = dict(valor=_preco(m["regularMarketPrice"]), variacao=variacao, quando=_instante(m["regularMarketTime"]).isoformat())
+        except Exception as e:
+            log.warning("Câmbio: a reserva de %s falhou (%s)", nome, _motivo(e))
+    if not itens:
+        raise ValueError("nenhuma moeda")
+    return itens
 
 
 def _historico_do_cambio(nome, moeda, em="BRL"):
     def buscar(pedir, agora):
-        r = pedir(f"https://economia.awesomeapi.com.br/json/daily/{moeda}-{em}/360")
-        return {nome: dict(serie=_por_dia([(_instante(q["timestamp"]), _preco(q["bid"])) for q in r], agora))}
+        try:
+            r = pedir(f"https://economia.awesomeapi.com.br/json/daily/{moeda}-{em}/360")
+            pontos = [(_instante(q["timestamp"]), _preco(q["bid"])) for q in r]
+        except Exception as e:
+            log.warning("Câmbio: a AwesomeAPI não deu o histórico (%s). Usando a reserva.", _motivo(e))
+            r = _yahoo(pedir, MOEDAS[nome][1])
+            # cada dia vem marcado pela meia-noite de Londres; o meio-dia evita cair na véspera
+            meio_dia = lambda t: (_instante(t) + timedelta(hours=2)).replace(hour=12, minute=0, second=0)
+            pontos = [(meio_dia(t), _preco(v)) for t, v in zip(r["timestamp"], r["indicators"]["quote"][0]["close"]) if v is not None]
+        return {nome: dict(serie=_por_dia(pontos, agora))}
     return buscar
-
-
-def _yahoo(pedir):
-    return pedir("https://query1.finance.yahoo.com/v8/finance/chart/%5EBVSP?range=1y&interval=1d")["chart"]["result"][0]
 
 
 def _bolsa(pedir, agora):
@@ -86,7 +116,7 @@ def _bolsa(pedir, agora):
         quando = datetime.fromisoformat(f"{r['date']}T{q['dtTm']}").replace(tzinfo=BRASILIA).astimezone(timezone.utc)
         valor, variacao = _preco(q["closPric"]), _numero(q["prcFlcn"])
     except Exception as e:
-        log.warning("Ibovespa: a B3 não respondeu (%s). Usando a reserva.", type(e).__name__)
+        log.warning("Ibovespa: a B3 não respondeu (%s). Usando a reserva.", _motivo(e))
         m = _yahoo(pedir)["meta"]
         quando, valor, variacao = _instante(m["regularMarketTime"]), _preco(m["regularMarketPrice"]), _numero(m["regularMarketChangePercent"])
     return {"ibovespa": dict(valor=valor, variacao=variacao, quando=quando.isoformat())}
@@ -200,7 +230,7 @@ def atualizar(pasta: Path, pedir=_pedir, agora: datetime | None = None, parar=la
                 d["itens"][item] = d["itens"].get(item, {}) | campos
             f["ok"] = agora.isoformat()
         except Exception as e:
-            log.warning("Indicadores: a fonte %s falhou (%s)", nome, type(e).__name__)
+            log.warning("Indicadores: a fonte %s falhou (%s)", nome, _motivo(e))
         _guardar(pasta, d)
 
 
@@ -219,7 +249,8 @@ def _juro_real(selic: dict, ipca: dict) -> dict:
 
 def ler(pasta: Path, agora: datetime | None = None) -> dict:
     agora = agora or datetime.now(timezone.utc)
-    itens = {n: i for n, i in _abrir(pasta)["itens"].items() if "valor" in i}
+    d = _abrir(pasta)
+    itens = {n: i for n, i in d["itens"].items() if "valor" in i}
     for i in itens.values():
         if "T" in i["quando"]:  # o gráfico termina na cotação mais recente
             dia = _dia(datetime.fromisoformat(i["quando"]))
@@ -228,4 +259,7 @@ def ler(pasta: Path, agora: datetime | None = None) -> dict:
         itens["juro_real"] = _juro_real(itens["selic"], itens["ipca"])
     for n, i in itens.items():
         i["atrasado"] = agora - datetime.fromisoformat(i["buscado"]) > ATRASO[n in RAPIDOS]
-    return dict(itens=itens)
+    # o que já foi pedido e nunca chegou
+    pedidos = [n for fonte in d["fontes"] if fonte in FONTES and not fonte.startswith("historico") for n in {"cambio": MOEDAS, "bolsa": ["ibovespa"]}.get(fonte, [fonte])]
+    faltam = [n for n in pedidos if n not in itens]
+    return dict(itens=itens, faltam=faltam + ["juro_real"] * bool({"selic", "ipca"} & set(faltam)))
