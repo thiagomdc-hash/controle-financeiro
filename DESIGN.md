@@ -75,7 +75,7 @@ Fonte única: **Hanken Grotesk**, variável, licença OFL. Sirva os arquivos do 
 | Papel | Tamanho / linha | Peso | Espaçamento |
 |---|---|---|---|
 | Relógio, número herói | 84 / 96 | 200 | -0,045em |
-| Título da tela | 36 / 1,1 (celular 30) | 300 | -0,045em |
+| Título da tela | 36 / 1,1 (abaixo de 960 px, 30; abaixo de 375 px, 22) | 300 | -0,045em |
 | Título de período, como o mês | 27 / 44 (celular 22) | 300 | -0,035em |
 | Número de resumo | 30 / 34 | 300 | -0,02em |
 | Número em lista de destaque | 24 / 28 | 400 | -0,02em |
@@ -113,6 +113,7 @@ Fonte única: **Hanken Grotesk**, variável, licença OFL. Sirva os arquivos do 
 ```
 
 - **Faixa e painel vão de ponta a ponta** da janela, mas o conteúdo respeita a margem.
+- **O topo fica congelado ao rolar:** cabeçalho, linha de progresso e faixa param no alto, e só o conteúdo se move. Em telas com menos de 560 px de altura, tudo rola.
 - **O painel termina em degradê** de `--panel` para branco, em cerca de 150 px. Não há rodapé.
 - **Celular:** as colunas viram uma só, e o fio vertical vira horizontal. O menu desce para uma barra fixa. O botão principal vira um quadrado de 44 px com `+`.
 - Linhas do tempo largas rolam para o lado dentro da própria área. A página nunca rola para o lado.
@@ -135,11 +136,11 @@ Fonte única: **Hanken Grotesk**, variável, licença OFL. Sirva os arquivos do 
 ### Menu
 
 - **Computador:** centralizado no cabeçalho e fixo no lugar. Ícone de 22 px dentro de um círculo de 38 px, nome embaixo em 11,5 px. A tela aberta tem **anel amarelo de 2 px** e nome em 600.
-- **Celular:** barra branca fixa embaixo, com até 5 itens. A tela aberta tem um traço amarelo de 3 px no topo.
+- **Celular:** barra branca fixa embaixo, com até 6 itens, cada um com a largura do próprio nome. A tela aberta tem um traço amarelo de 3 px no topo.
 
 ### Linha de progresso
 
-É a assinatura visual. Trilho cinza de 1,5 px no que passou, barra preta de 5,5 px no que falta e um ponto amarelo com contorno preto no agora. Marcas finas dividem as partes. Em cima, o passado à esquerda, em cinza, e o que falta à direita, em negrito.
+É a assinatura visual. Trilho cinza de 1,5 px no que passou, barra preta de 5,5 px no que falta e um ponto amarelo com contorno preto no agora. Marcas finas dividem as partes. Em cima, o passado à esquerda, em cinza, e o que falta à direita, em negrito. Aparece em todas as telas, logo abaixo do cabeçalho.
 
 ### Faixa e filtros
 
@@ -175,6 +176,7 @@ Branco sobre o painel, reto, sem borda nem sombra. Margem interna de 12 px, 8 px
 
 ### Gráficos
 
+- Linha de evolução: 1,5 px em `--ink`, sem grade. O ponto amarelo marca o valor atual ou o dia apontado. Subir ou cair leva ▲ ou ▼, sem cor.
 - Barras lisas na cor da situação, sem grade. Meta em tracejado de 1 px, com o valor escrito.
 - Hoje é amarelo com contorno preto. O passado perde força: 42% de opacidade.
 - Legenda com quadradinho de 11 px. A cor nunca é a única pista: há sempre texto ou forma junto.

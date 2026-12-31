@@ -1,0 +1,231 @@
+"""Indicadores do mercado e da economia: busca nas fontes, guarda em arquivo e entrega para a tela.
+
+São dados públicos. As regras estão em docs/plano-indicadores.md.
+"""
+import json
+import logging
+import math
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+
+import httpx
+
+from .datas import BRASILIA
+
+log = logging.getLogger("uvicorn.error")
+ARQUIVO = "indicadores.json"
+RAPIDO, DIARIO = timedelta(minutes=15), timedelta(days=1)
+TENTAR_DE_NOVO = timedelta(minutes=15)
+RAPIDOS = {"dolar", "euro", "bitcoin", "ibovespa"}
+ATRASO = {True: timedelta(minutes=45), False: timedelta(days=2)}
+
+
+def _pedir(url: str):
+    r = httpx.get(url, timeout=10, headers={"User-Agent": "FinUp/1.0"})
+    r.raise_for_status()
+    return r.json()
+
+
+# ---------- leitura das respostas ----------
+
+def _numero(v) -> float:
+    n = float(v)
+    if not math.isfinite(n):
+        raise ValueError(f"Número inválido: {v}")
+    return n
+
+
+def _preco(v) -> float:
+    n = _numero(v)
+    if n <= 0:
+        raise ValueError(f"Preço inválido: {v}")
+    return n
+
+
+def _instante(segundos) -> datetime:
+    return datetime.fromtimestamp(int(segundos), timezone.utc)
+
+
+def _dia(instante: datetime) -> str:
+    return instante.astimezone(BRASILIA).date().isoformat()
+
+
+def _um_ano_antes(agora: datetime) -> str:
+    return (agora.astimezone(BRASILIA).date() - timedelta(days=365)).isoformat()
+
+
+def _por_dia(pontos, agora) -> list:
+    """Um ponto por dia: vale o mais recente. Só os últimos 12 meses."""
+    dias = {_dia(quando): valor for quando, valor in sorted(pontos)}
+    return [[d, v] for d, v in sorted(dias.items()) if d >= _um_ano_antes(agora)]
+
+
+# ---------- fontes: cada uma devolve {indicador: campos} ----------
+
+def _cambio(pedir, agora):
+    r = pedir("https://economia.awesomeapi.com.br/json/last/USD-BRL,EUR-BRL,BTC-BRL")
+    return {nome: dict(valor=_preco(r[par]["bid"]), variacao=_numero(r[par]["pctChange"]), quando=_instante(r[par]["timestamp"]).isoformat())
+            for nome, par in (("dolar", "USDBRL"), ("euro", "EURBRL"), ("bitcoin", "BTCBRL"))}
+
+
+def _historico_do_cambio(nome, moeda):
+    def buscar(pedir, agora):
+        r = pedir(f"https://economia.awesomeapi.com.br/json/daily/{moeda}-BRL/360")
+        return {nome: dict(serie=_por_dia([(_instante(q["timestamp"]), _preco(q["bid"])) for q in r], agora))}
+    return buscar
+
+
+def _yahoo(pedir):
+    return pedir("https://query1.finance.yahoo.com/v8/finance/chart/%5EBVSP?range=1y&interval=1d")["chart"]["result"][0]
+
+
+def _bolsa(pedir, agora):
+    try:
+        r = pedir("https://cotacao.b3.com.br/mds/api/v1/DailyFluctuationHistory/IBOV")["TradgFlr"]
+        q = max(r["scty"]["lstQtn"], key=lambda q: q["dtTm"])
+        quando = datetime.fromisoformat(f"{r['date']}T{q['dtTm']}").replace(tzinfo=BRASILIA).astimezone(timezone.utc)
+        valor, variacao = _preco(q["closPric"]), _numero(q["prcFlcn"])
+    except Exception as e:
+        log.warning("Ibovespa: a B3 não respondeu (%s). Usando a reserva.", type(e).__name__)
+        m = _yahoo(pedir)["meta"]
+        quando, valor, variacao = _instante(m["regularMarketTime"]), _preco(m["regularMarketPrice"]), _numero(m["regularMarketChangePercent"])
+    return {"ibovespa": dict(valor=valor, variacao=variacao, quando=quando.isoformat())}
+
+
+def _historico_da_bolsa(pedir, agora):
+    r = _yahoo(pedir)
+    pontos = zip(r["timestamp"], r["indicators"]["quote"][0]["close"])
+    return {"ibovespa": dict(serie=_por_dia([(_instante(t), _preco(v)) for t, v in pontos if v is not None], agora))}
+
+
+def _serie_do_bc(pedir, agora, codigo, dias) -> list:
+    hoje = agora.astimezone(BRASILIA).date()
+    for extra in range(3):  # às vezes o Banco Central responde 304 sem motivo; com outra data inicial, responde certo
+        try:
+            r = pedir(f"https://api.bcb.gov.br/dados/serie/bcdata.sgs.{codigo}/dados?formato=json"
+                      f"&dataInicial={hoje - timedelta(days=dias + extra):%d/%m/%Y}&dataFinal={hoje:%d/%m/%Y}")
+            break
+        except httpx.HTTPStatusError as e:
+            if e.response.status_code != 304 or extra == 2:
+                raise
+    pontos = sorted([datetime.strptime(q["data"], "%d/%m/%Y").date().isoformat(), _numero(q["valor"])] for q in r)
+    return [p for p in pontos if p[0] <= hoje.isoformat()]
+
+
+def _taxa(nome, codigo, so_um_por_mes=False):
+    def buscar(pedir, agora):
+        s = _serie_do_bc(pedir, agora, codigo, 365)
+        quando, valor = s[-1]
+        if so_um_por_mes:
+            s = [p for p in s[:-1] if p[0].endswith("-01")] + s[-1:]
+        return {nome: dict(valor=valor, quando=quando, serie=s)}
+    return buscar
+
+
+def _inflacao(nome, codigo):
+    """O Banco Central publica a variação de cada mês; o acumulado de 12 meses é calculado aqui."""
+    def buscar(pedir, agora):
+        s = _serie_do_bc(pedir, agora, codigo, 800)
+        ordem = [int(d[:4]) * 12 + int(d[5:7]) for d, _ in s]
+        if len(s) < 12 or ordem != list(range(ordem[0], ordem[0] + len(s))):
+            raise ValueError("Falta mês na série")
+        acumulado = [[s[i][0], round((math.prod(1 + v / 100 for _, v in s[i - 11:i + 1]) - 1) * 100, 2)] for i in range(11, len(s))][-13:]
+        return {nome: dict(valor=acumulado[-1][1], no_mes=s[-1][1], quando=s[-1][0], serie=acumulado)}
+    return buscar
+
+
+def _previsao(pedir, agora):
+    # De julho em diante, o que interessa já é o ano seguinte
+    hoje = agora.astimezone(BRASILIA).date()
+    ano = hoje.year + (hoje.month > 6)
+    r = pedir("https://olinda.bcb.gov.br/olinda/servico/Expectativas/versao/v1/odata/ExpectativasMercadoAnuais?$top=260&$format=json"
+              f"&$select=Data,Mediana&$orderby=Data%20desc&$filter=Indicador%20eq%20'IPCA'%20and%20DataReferencia%20eq%20'{ano}'%20and%20baseCalculo%20eq%200")
+    s = sorted([date.fromisoformat(q["Data"]).isoformat(), _numero(q["Mediana"])] for q in r["value"])
+    s = [p for p in s if p[0] >= _um_ano_antes(agora)]
+    return {"previsao": dict(valor=s[-1][1], quando=s[-1][0], ano=ano, serie=s)}
+
+
+FONTES = {
+    "cambio": (RAPIDO, _cambio),
+    "bolsa": (RAPIDO, _bolsa),
+    "historico-dolar": (DIARIO, _historico_do_cambio("dolar", "USD")),
+    "historico-euro": (DIARIO, _historico_do_cambio("euro", "EUR")),
+    "historico-bitcoin": (DIARIO, _historico_do_cambio("bitcoin", "BTC")),
+    "historico-bolsa": (DIARIO, _historico_da_bolsa),
+    "selic": (DIARIO, _taxa("selic", 432)),
+    "cdi": (DIARIO, _taxa("cdi", 4389)),
+    "poupanca": (DIARIO, _taxa("poupanca", 195, so_um_por_mes=True)),
+    "ipca": (DIARIO, _inflacao("ipca", 433)),
+    "igpm": (DIARIO, _inflacao("igpm", 189)),
+    "inpc": (DIARIO, _inflacao("inpc", 188)),
+    "previsao": (DIARIO, _previsao),
+}
+
+
+# ---------- guardar e entregar ----------
+
+def _abrir(pasta: Path) -> dict:
+    try:
+        d = json.loads((pasta / ARQUIVO).read_text(encoding="utf-8"))
+        return dict(fontes=dict(d["fontes"]), itens=dict(d["itens"]))
+    except FileNotFoundError:
+        pass
+    except (ValueError, KeyError, TypeError):
+        log.warning("O arquivo de indicadores estava com defeito e será refeito")
+    return dict(fontes={}, itens={})
+
+
+def _guardar(pasta: Path, d: dict) -> None:
+    parcial = pasta / (ARQUIVO + ".parcial")
+    parcial.write_text(json.dumps(d, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    parcial.replace(pasta / ARQUIVO)
+
+
+def atualizar(pasta: Path, pedir=_pedir, agora: datetime | None = None, parar=lambda: False) -> None:
+    """Busca só o que já venceu. Uma fonte com problema não atrapalha as outras nem apaga o que já havia."""
+    agora = agora or datetime.now(timezone.utc)
+    d = _abrir(pasta)
+    for nome, (intervalo, buscar) in FONTES.items():
+        f = d["fontes"].setdefault(nome, {})
+        passou = lambda campo, tempo: campo not in f or agora - datetime.fromisoformat(f[campo]) >= tempo
+        if not (passou("ok", intervalo) and passou("tentativa", TENTAR_DE_NOVO)):
+            continue
+        if parar():
+            return
+        f["tentativa"] = agora.isoformat()
+        try:
+            for item, campos in buscar(pedir, agora).items():
+                if "valor" in campos:
+                    campos["buscado"] = agora.isoformat()
+                d["itens"][item] = d["itens"].get(item, {}) | campos
+            f["ok"] = agora.isoformat()
+        except Exception as e:
+            log.warning("Indicadores: a fonte %s falhou (%s)", nome, type(e).__name__)
+        _guardar(pasta, d)
+
+
+def _juro_real(selic: dict, ipca: dict) -> dict:
+    real = lambda juro, inflacao: round(((1 + juro / 100) / (1 + inflacao / 100) - 1) * 100, 2)
+    serie = []
+    for mes, inflacao in ipca["serie"]:
+        ate = [v for d, v in selic["serie"] if d[:7] <= mes[:7]]
+        if ate:
+            serie.append([mes, real(ate[-1], inflacao)])
+    valor = real(selic["valor"], ipca["valor"])
+    if serie:
+        serie[-1][1] = valor
+    return dict(valor=valor, quando=ipca["quando"], buscado=min(selic["buscado"], ipca["buscado"]), serie=serie)
+
+
+def ler(pasta: Path, agora: datetime | None = None) -> dict:
+    agora = agora or datetime.now(timezone.utc)
+    itens = {n: i for n, i in _abrir(pasta)["itens"].items() if "valor" in i}
+    for i in itens.values():
+        if "T" in i["quando"]:  # o gráfico termina na cotação mais recente
+            dia = _dia(datetime.fromisoformat(i["quando"]))
+            i["serie"] = [p for p in i.get("serie", []) if p[0] < dia] + [[dia, i["valor"]]]
+    if "selic" in itens and "ipca" in itens:
+        itens["juro_real"] = _juro_real(itens["selic"], itens["ipca"])
+    for n, i in itens.items():
+        i["atrasado"] = agora - datetime.fromisoformat(i["buscado"]) > ATRASO[n in RAPIDOS]
+    return dict(itens=itens)
