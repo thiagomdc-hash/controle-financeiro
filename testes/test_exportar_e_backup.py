@@ -1,0 +1,79 @@
+import csv
+import io
+import sqlite3
+import zipfile
+from datetime import date
+
+import pytest
+
+from app import backup, banco, exportar, regras
+from testes.test_regras import conta, lancar
+
+
+def ler_csv(conteudo, nome):
+    bruto = zipfile.ZipFile(io.BytesIO(conteudo)).read(nome)
+    assert bruto.startswith(b"\xef\xbb\xbf")
+    return list(csv.DictReader(io.StringIO(bruto.decode("utf-8-sig")), delimiter=";"))
+
+
+def test_csv_tem_tudo_e_so_da_propria_conta(con, ana, bia):
+    a, b = conta(con, ana), conta(con, ana, "Poupança", 0, "poupanca")
+    lancar(con, ana, a, 123456, descricao="Pão; com \"aspas\"")
+    lancar(con, ana, a, 500, "transferencia", destino_id=b)
+    lancar(con, ana, a, 100, data="2027-04-01", descricao="futuro")
+    regras.excluir_lancamento(con, ana, lancar(con, ana, a, descricao="apagado")["id"])
+    lancar(con, bia, conta(con, bia, "Da Bia"), descricao="da bia")
+    z = exportar.gerar_zip(con, ana)
+    ls = ler_csv(z, "lancamentos.csv")
+    assert len(ls) == 4
+    pao = next(l for l in ls if l["Descrição"].startswith("Pão"))
+    assert pao["Descrição"] == "Pão; com \"aspas\"" and pao["Valor"] == "-1234,56" and pao["Data"] == "18/03/2027"
+    assert {l["Situação"] for l in ls} == {"previsto", "realizado"}
+    cs = ler_csv(z, "contas.csv")
+    assert [c["Nome"] for c in cs] == ["Corrente", "Poupança"] and cs[0]["Saldo"] == "-239,56"
+    assert len(ler_csv(z, "categorias.csv")) == 9
+
+
+@pytest.mark.parametrize("texto", ["=1+1", "+55", "-x", "@soma", "\tx"])
+def test_csv_nao_vira_formula(texto):
+    assert exportar.texto_seguro(texto) == "'" + texto
+
+
+def test_copia_diaria_uma_por_dia_e_retencao(tmp_path, con, relogio):
+    db, pasta = tmp_path / "app.db", tmp_path / "copias"
+    assert backup.diaria(db, pasta) and not backup.diaria(db, pasta)
+    for d in range(1, 41):
+        relogio["dia"] = date.fromordinal(date(2027, 3, 18).toordinal() + d)
+        backup.diaria(db, pasta)
+    (pasta / "antes-da-versao-2-20270101-000000.db").write_bytes(b"x")
+    backup.limpar(pasta)
+    diarias = sorted(p.name for p in pasta.glob("diaria-*.db"))
+    assert len(diarias) == 30 and diarias[-1] == "diaria-2027-04-27.db" == backup.ultima(pasta).name
+    assert (pasta / "antes-da-versao-2-20270101-000000.db").exists()
+
+
+def test_restaurar_de_ponta_a_ponta(tmp_path, con, ana):
+    db, pasta = tmp_path / "app.db", tmp_path / "copias"
+    c = conta(con, ana)
+    lancar(con, ana, c, 1000)
+    backup.diaria(db, pasta)
+    lancar(con, ana, c, 5000)
+    con.close()
+    seguranca = backup.restaurar(db, pasta / "diaria-2027-03-18.db", pasta)
+    nova = banco.conectar(db)
+    assert regras.listar_contas(nova, ana)[0]["saldo"] == 99000
+    nova.close()
+    antiga = sqlite3.connect(seguranca)
+    assert antiga.execute("SELECT count(*) FROM lancamentos").fetchone()[0] == 2
+    antiga.close()
+
+
+def test_restaurar_recusa_arquivo_ruim(tmp_path, con, ana):
+    db, ruim, vazio = tmp_path / "app.db", tmp_path / "ruim.db", tmp_path / "vazio.db"
+    ruim.write_bytes(b"isto nao e um banco" * 100)
+    sqlite3.connect(vazio).close()
+    for arquivo in (ruim, vazio, tmp_path / "nao-existe.db"):
+        with pytest.raises(backup.CopiaInvalida):
+            backup.restaurar(db, arquivo, tmp_path / "copias")
+    assert not (tmp_path / "nao-existe.db").exists()
+    assert con.execute("SELECT count(*) FROM usuarios").fetchone()[0] == 1

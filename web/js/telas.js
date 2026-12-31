@@ -1,0 +1,197 @@
+// As telas. Cada função devolve o conteúdo do painel.
+import { contasAtivas, estado, meusPendentes, mudar, sair } from "./estado.js";
+import { devolverFoco, janelaAjuste, janelaCategoria, janelaConta, janelaLancamento, janelaPendente, NOMES_DE_TIPO, TIPOS_DE_CONTA } from "./janelas.js";
+import { api, avisar, brl, ddmm, diaLongo, diasEntre, h, icone, maiuscula, nomeDoMes, partes, plural, somarMes, valoresEscondidos } from "./util.js";
+
+const faixa = (titulo, resumo, ...resto) => h("div", { class: "band" }, h("h2", {}, titulo), resumo && h("span", {}, resumo), resto);
+const coluna = (titulo, acao, ...resto) => h("section", {}, h("header", {}, h("h3", {}, titulo), acao), resto);
+const link = (texto, foco, onclick, extra = {}) => h("button", { class: "link", "data-foco": foco, onclick, ...extra }, texto);
+const vazio = (texto) => h("p", { class: "vazio" }, texto);
+const linhaDeResumo = (rotulo, c) => h("div", {}, h("dt", {}, rotulo), h("dd", { class: c < 0 && "bad" }, brl(c)));
+const nomeDo = (l) => l.descricao || (l.tipo === "transferencia" ? `${l.valor < 0 ? l.conta : l.outra_conta} para ${l.valor < 0 ? l.outra_conta : l.conta}` : l.categoria || NOMES_DE_TIPO[l.tipo]);
+const etiqueta = (l) => l.categoria && h("span", { class: "tag", vars: { "--c": l.cor } }, l.categoria);
+
+/** Gasto comum é preto e sem sinal; receita leva +. Transferência só tem sinal quando se olha uma conta. */
+function valorDe(l, naConta) {
+  if (l.tipo === "gasto") return brl(-l.valor);
+  if (l.tipo === "transferencia" && !naConta) return brl(Math.abs(l.valor));
+  return (l.valor > 0 && !valoresEscondidos() ? "+" : "") + brl(l.valor);
+}
+
+function linhaLancamento(l, { comData, naConta } = {}) {
+  const contas = l.tipo === "transferencia" ? `${l.valor < 0 ? l.conta : l.outra_conta} para ${l.valor < 0 ? l.outra_conta : l.conta}` : l.conta;
+  return h("li", {}, h("button", { class: "linha", "data-foco": `l${l.id}`, onclick: () => (estado.semRede ? avisar("Para editar, é preciso ter internet.") : janelaLancamento({ l })) },
+    h("b", {}, nomeDo(l)), h("span", { class: "valor" }, valorDe(l, naConta)),
+    h("small", {}, etiqueta(l), l.situacao === "previsto" && h("span", {}, "Previsto"), l.tipo === "transferencia" && h("span", {}, "Transferência"),
+      h("span", {}, contas), comData && h("span", {}, ddmm(l.data)))),
+  l.situacao === "previsto" && botaoConfirmar(l));
+}
+
+function botaoConfirmar(l) {
+  const texto = { gasto: "Marcar como pago", receita: "Marcar como recebido", transferencia: "Marcar como feita" }[l.tipo];
+  const feito = { gasto: "pago", receita: "recebido", transferencia: "feita" }[l.tipo];
+  return link(texto, `c${l.id}`, () => mudar(() => api("POST", `lancamentos/${l.id}/confirmar`), `${nomeDo(l)}: ${feito}`,
+    () => api("POST", `lancamentos/${l.id}/previsto`, { data: l.data })), { "aria-label": `${texto}: ${nomeDo(l)}` });
+}
+
+function avisoSemRede() {
+  return estado.semRede && h("p", { class: "notice", vars: { "--c": "var(--partial)" }, role: "status" },
+    "Sem conexão. Você pode incluir lançamentos: eles sobem quando a internet voltar. Saldos e histórico aparecem de novo com a conexão.");
+}
+function listaPendentes() {
+  const p = meusPendentes();
+  return p.length > 0 && [h("div", { class: "dia" }, "Aguardando envio"), h("ul", { class: "linhas" }, p.map((i) => h("li", {},
+    h("button", { class: "linha", "data-foco": `p${i.pedido}`, onclick: () => janelaPendente(i) },
+      h("b", {}, i.corpo.descricao || NOMES_DE_TIPO[i.corpo.tipo]), h("span", { class: "valor" }, brl(i.corpo.valor)),
+      h("small", { class: i.erro && "bad" }, i.erro ? `Precisa de correção: ${i.erro}` : `Guardado neste aparelho, ${ddmm(i.corpo.data)}`)))))];
+}
+
+// ---------- hoje ----------
+
+export function hoje() {
+  const c = contasAtivas(), dia = diaLongo(estado.hoje);
+  if (estado.semRede || !estado.resumo) return [faixa(dia, "Sem conexão"), h("div", { class: "largo" }, avisoSemRede(), listaPendentes())];
+  const atrasados = estado.previstos.itens.filter((l) => l.data < estado.hoje).length;
+  return [
+    faixa(dia, atrasados ? plural(atrasados, "previsto atrasado", "previstos atrasados") : ""),
+    h("div", { class: "cols" },
+      coluna("Saldo do dia a dia", null, c.length
+        ? [numeroGrande(estado.resumo.saldo_dia_a_dia), h("dl", { class: "stats" }, c.filter((x) => x.dia_a_dia).map((x) => linhaDeResumo(x.nome, x.saldo)))]
+        : [vazio("Nenhuma conta ainda. Inclua a primeira para começar."), link("Incluir conta", "nova-conta", () => janelaConta())]),
+      h("section", {},
+        listaPendentes(),
+        estado.previstos.itens.length > 0 && [h("header", {}, h("h3", {}, "A confirmar")), h("ol", { class: "steps" }, estado.previstos.itens.map(passo)),
+          estado.previstos.tem_mais && h("p", { class: "apoio" }, "Há mais previstos em Lançamentos.")],
+        h("header", {}, h("h3", {}, "Últimos lançamentos"), estado.ultimos.length > 0 && h("a", { class: "link", href: "#lancamentos" }, h("span", { class: "alvo" }, "Ver todos"))),
+        estado.ultimos.length ? h("ul", { class: "linhas" }, estado.ultimos.map((l) => linhaLancamento(l, { comData: true }))) : vazio("Nada lançado ainda. Use + Lançamento para incluir.")),
+      coluna(`Resumo de ${nomeDoMes(estado.hoje.slice(0, 7))}`, null, h("dl", { class: "stats" },
+        linhaDeResumo("Entradas", estado.resumo.entradas), linhaDeResumo("Gastos", estado.resumo.gastos), linhaDeResumo("Saldo de todas as contas", estado.resumo.saldo_total)))),
+  ];
+}
+
+function numeroGrande(c) {
+  const [reais, cent] = partes(c);
+  return h("p", { class: c < 0 ? "hero bad" : "hero" }, h("small", { class: "cifra" }, `${c < 0 && !valoresEscondidos() ? "-" : ""}R$`),
+    valoresEscondidos() ? "••••" : [reais, h("small", {}, `,${cent}`)]);
+}
+
+function passo(l) {
+  const n = diasEntre(estado.hoje, l.data);
+  const texto = n < 0 ? `Atrasado há ${plural(-n, "dia", "dias")}, era ${ddmm(l.data)}` : n === 0 ? "É hoje" : `Em ${plural(n, "dia", "dias")}, ${ddmm(l.data)}`;
+  return h("li", { class: n < 0 ? "atrasado" : n === 0 ? "hoje" : null }, h("b", {}, nomeDo(l)), h("span", { class: "valor" }, valorDe(l)),
+    h("small", { class: n < 0 && "bad" }, texto), botaoConfirmar(l));
+}
+
+// ---------- lançamentos ----------
+
+const filtros = { mes: null, tudo: false, conta: "", categoria: "", busca: "" };
+let lista = null, chaveDaLista = "", rodada = 0;
+
+export function lancamentos() {
+  filtros.mes ??= estado.hoje.slice(0, 7);
+  if (estado.semRede) return [faixa("Lançamentos", "Sem conexão"), h("div", { class: "largo" }, avisoSemRede(), listaPendentes())];
+  const corpo = h("div", { "aria-live": "off" });
+  const seletor = (rotulo, chave, itens, todos) => {
+    const s = h("select", { "data-foco": `f-${chave}`, onchange: () => { filtros[chave] = s.value; buscar(corpo); } }, h("option", { value: "" }, todos), itens.map((i) => h("option", { value: i.id }, i.nome + (i.arquivada ? " (arquivada)" : ""))));
+    s.value = filtros[chave];
+    return h("label", { class: "field" }, rotulo, s);
+  };
+  let espera;
+  const busca = h("input", { type: "search", "data-foco": "f-busca", placeholder: "Ex.: padaria", value: filtros.busca, autocomplete: "off",
+    oninput: () => { clearTimeout(espera); espera = setTimeout(() => { filtros.busca = busca.value; buscar(corpo); }, 250); } });
+  const ir = (n) => { filtros.mes = somarMes(filtros.mes, n); window.dispatchEvent(new Event("redesenhar")); };
+  const titulo = `${maiuscula(nomeDoMes(filtros.mes))} de ${filtros.mes.slice(0, 4)}`;
+  const mostrar = (tudo) => () => { filtros.tudo = tudo; window.dispatchEvent(new Event("redesenhar")); };
+  buscar(corpo);
+  return [
+    h("div", { class: "band" },
+      filtros.tudo ? h("h2", {}, "Todos os meses") : h("div", { class: "mes" },
+        h("button", { class: "icon", "aria-label": "Mês anterior", "data-foco": "mes-antes", onclick: () => ir(-1) }, icone("antes")), h("h2", {}, titulo),
+        h("button", { class: "icon", "aria-label": "Mês seguinte", "data-foco": "mes-depois", onclick: () => ir(1) }, icone("depois"))),
+      h("div", { class: "options" }, h("button", { "aria-pressed": String(!filtros.tudo), "data-foco": "por-mes", onclick: mostrar(false) }, "Por mês"),
+        h("button", { "aria-pressed": String(filtros.tudo), "data-foco": "tudo", onclick: mostrar(true) }, "Tudo"))),
+    h("div", { class: "largo" },
+      h("div", { class: "filtros" }, seletor("Conta", "conta", estado.contas, "Todas"),
+        seletor("Categoria", "categoria", estado.categorias, "Todas"), h("label", { class: "field" }, "Busca", busca)),
+      listaPendentes(), corpo),
+  ];
+}
+
+async function buscar(corpo, mais) {
+  const minha = ++rodada, chave = JSON.stringify(filtros);
+  if (lista && chave === chaveDaLista) mostrarLista(corpo); // enquanto atualiza, mantém o que já estava
+  const q = new URLSearchParams({ busca: filtros.busca, ...(!filtros.tudo && { mes: filtros.mes }), ...(filtros.conta && { conta: filtros.conta }), ...(filtros.categoria && { categoria: filtros.categoria }), ...(mais && { pular: lista.itens.length }) });
+  try {
+    const r = await api("GET", `lancamentos?${q}`);
+    if (minha !== rodada) return;
+    lista = mais ? { itens: [...lista.itens, ...r.itens], tem_mais: r.tem_mais } : r;
+    chaveDaLista = chave;
+    mostrarLista(corpo);
+  } catch (e) {
+    if (minha === rodada) corpo.replaceChildren(vazio(e.message));
+  }
+}
+
+function mostrarLista(corpo) {
+  const foco = corpo.contains(document.activeElement) ? document.activeElement.dataset.foco : null;
+  const dias = Map.groupBy ? Map.groupBy(lista.itens, (l) => l.data) : lista.itens.reduce((m, l) => m.set(l.data, [...(m.get(l.data) || []), l]), new Map());
+  const filtrado = filtros.conta || filtros.categoria || filtros.busca;
+  const total = (ls) => ls.reduce((s, l) => s + (l.tipo === "gasto" && l.situacao === "realizado" ? -l.valor : 0), 0);
+  corpo.replaceChildren(...(lista.itens.length ? [...dias].flatMap(([d, ls]) => [
+    h("div", { class: "dia" }, diaLongo(d) + (d.slice(0, 4) !== estado.hoje.slice(0, 4) ? ` de ${d.slice(0, 4)}` : ""), total(ls) > 0 && h("small", { class: "num" }, `Gastos: ${brl(total(ls))}`)),
+    h("ul", { class: "linhas" }, ls.map((l) => linhaLancamento(l, { naConta: Boolean(filtros.conta) }))),
+  ]) : [vazio(filtrado ? "Nada encontrado com esses filtros." : "Nenhum lançamento neste período. Use + Lançamento para incluir.")]),
+  ...(lista.tem_mais ? [link("Mostrar mais", "mais", () => buscar(corpo, true))] : []));
+  if (foco) corpo.querySelector(`[data-foco="${foco}"]`)?.focus({ preventScroll: true });
+  devolverFoco();
+}
+
+// ---------- contas ----------
+
+export function contas() {
+  if (estado.semRede) return [faixa("Contas", "Sem conexão"), h("div", { class: "largo" }, avisoSemRede())];
+  const tipo = Object.fromEntries(TIPOS_DE_CONTA), ativas = contasAtivas(), arquivadas = estado.contas.filter((c) => c.arquivada);
+  const uma = (c) => h("li", {}, h("button", { class: "linha", "data-foco": `conta${c.id}`, onclick: () => janelaConta(c) },
+    h("b", {}, c.nome), h("span", { class: c.saldo < 0 ? "valor bad" : "valor" }, brl(c.saldo)), h("small", {}, tipo[c.tipo])),
+  link("Ajustar saldo", `ajuste${c.id}`, () => janelaAjuste(c), { "aria-label": `Ajustar saldo: ${c.nome}` }));
+  const lista = (dia, texto) => { const l = ativas.filter((c) => c.dia_a_dia === dia); return l.length ? h("ul", { class: "linhas" }, l.map(uma)) : vazio(texto); };
+  return [
+    faixa("Contas", plural(ativas.length, "conta", "contas"), h("div", { class: "options" }, link("Incluir conta", "nova-conta", () => janelaConta()))),
+    h("div", { class: "cols" },
+      coluna("Dia a dia", null, lista(true, "Nenhuma conta do dia a dia. Inclua a do banco ou a carteira.")),
+      coluna("Guardado", null, lista(false, "Nenhuma conta aqui. Poupança e investimentos ficam nesta coluna.")),
+      coluna("Resumo", null, h("dl", { class: "stats" }, linhaDeResumo("Dia a dia", estado.resumo.saldo_dia_a_dia), linhaDeResumo("Guardado", estado.resumo.saldo_total - estado.resumo.saldo_dia_a_dia), linhaDeResumo("Saldo de todas as contas", estado.resumo.saldo_total)),
+        arquivadas.length > 0 && [h("header", {}, h("h3", {}, "Arquivadas")), h("ul", { class: "linhas" }, arquivadas.map((c) => h("li", {}, h("div", { class: "linha" }, h("b", {}, c.nome)),
+          link("Reativar", `reativar${c.id}`, () => mudar(() => api("POST", `contas/${c.id}/reativar`), `${c.nome}: reativada`), { "aria-label": `Reativar: ${c.nome}` }))))])),
+  ];
+}
+
+// ---------- ainda por vir ----------
+
+const porVir = (titulo, texto) => () => [faixa(titulo, "Chega na fase 5"), h("div", { class: "largo" }, vazio(texto))];
+export const planos = porVir("Planos", "Aqui vão ficar os seus objetivos, com prazo e quanto guardar por mês, e o limite de gasto por categoria.");
+export const relatorios = porVir("Relatórios", "Aqui você vai ver para onde foi o dinheiro, por categoria e mês a mês.");
+
+// ---------- ajustes ----------
+
+export function ajustes() {
+  if (estado.semRede) return [faixa("Ajustes", "Sem conexão"), h("div", { class: "largo" }, avisoSemRede())];
+  const categorias = (tipo) => h("ul", { class: "linhas" }, estado.categorias.filter((c) => c.tipo === tipo).map((c) => h("li", {},
+    c.arquivada ? [h("div", { class: "linha" }, h("small", {}, `${c.nome}, arquivada`)), link("Reativar", `cat${c.id}`, () => mudar(() => api("POST", `categorias/${c.id}/reativar`), `${c.nome}: reativada`), { "aria-label": `Reativar: ${c.nome}` })]
+      : h("button", { class: "linha", "data-foco": `cat${c.id}`, onclick: () => janelaCategoria(tipo, c) }, h("small", {}, h("span", { class: "tag", vars: { "--c": c.cor } }, c.nome))))));
+  const atrasada = !estado.ultimaCopia || diasEntre(estado.ultimaCopia, estado.hoje) > 1;
+  return [
+    faixa("Ajustes"),
+    h("div", { class: "cols" },
+      coluna("Categorias de gasto", link("Incluir", "nova-gasto", () => janelaCategoria("gasto"), { "aria-label": "Incluir categoria de gasto" }), categorias("gasto")),
+      coluna("Categorias de receita", link("Incluir", "nova-receita", () => janelaCategoria("receita"), { "aria-label": "Incluir categoria de receita" }), categorias("receita")),
+      h("section", {},
+        h("header", {}, h("h3", {}, "Seus dados")),
+        h("p", { class: "apoio" }, "Baixe contas, categorias e lançamentos em planilhas CSV, que abrem no Excel."),
+        h("a", { class: "link", href: "/api/exportar", download: true }, h("span", { class: "alvo" }, "Baixar tudo em CSV")),
+        h("p", { class: "notice", vars: { "--c": atrasada ? "var(--stopped)" : "var(--done)" } }, estado.ultimaCopia ? `Última cópia de segurança: ${ddmm(estado.ultimaCopia)}.${atrasada ? " Está atrasada: confira o servidor." : ""}` : "Ainda não há cópia de segurança. Confira o servidor."),
+        h("header", {}, h("h3", {}, "Sua conta")),
+        h("p", { class: "apoio" }, `${estado.usuario.nome}, ${estado.usuario.email}`),
+        link("Sair", "sair", () => sair().catch((e) => avisar(e.message))))),
+  ];
+}

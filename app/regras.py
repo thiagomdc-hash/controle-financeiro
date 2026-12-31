@@ -289,6 +289,20 @@ def confirmar_lancamento(con, usuario, id_) -> dict:
     return _lancamento_por_id(con, usuario, id_)
 
 
+def voltar_a_previsto(con, usuario, id_, data: str) -> dict:
+    """Desfaz a confirmação, com a data que estava prevista."""
+    data = _data(data)
+    with gravar(con):
+        pontas = _pontas(con, usuario, id_)
+        if pontas[0]["tipo"] == "ajuste":
+            raise Recusa("Ajuste de saldo não pode ficar previsto.")
+        for ponta in pontas:
+            if data < _conta_ativa(con, usuario, ponta["conta_id"])["data_inicial"]:
+                raise Recusa("Essa data é anterior ao início da conta.")
+        _mudar(con, usuario, pontas, "situacao='previsto', data=?", data)
+    return _lancamento_por_id(con, usuario, id_)
+
+
 def excluir_lancamento(con, usuario, id_) -> None:
     with gravar(con):
         _mudar(con, usuario, _pontas(con, usuario, id_), "excluido_em=?", datas.hoje().isoformat())

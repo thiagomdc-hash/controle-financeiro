@@ -198,6 +198,7 @@ def test_isolamento(con, ana, bia):
         lambda: lancar(con, bia, a), lambda: lancar(con, bia, b, categoria_id=categoria(con, ana)),
         lambda: regras.editar_lancamento(con, bia, l["id"], dados), lambda: regras.excluir_lancamento(con, bia, l["id"]),
         lambda: regras.restaurar_lancamento(con, bia, l["id"]), lambda: regras.confirmar_lancamento(con, bia, l["id"]),
+        lambda: regras.voltar_a_previsto(con, bia, l["id"], "2027-03-18"),
         lambda: regras.ajustar_saldo(con, bia, a, 1, None), lambda: regras.arquivar_conta(con, bia, a, True),
         lambda: regras.arquivar_categoria(con, bia, categoria(con, ana), True),
         lambda: regras.editar_conta(con, bia, a, dict(nome="x", tipo="corrente", dia_a_dia=True, saldo_inicial=0, data_inicial="2027-01-01")),
@@ -268,3 +269,13 @@ def test_excluidos_somem_de_vez_depois_de_30_dias(con, ana, relogio):
     relogio["dia"] = date(2027, 4, 18)
     regras.limpar_excluidos(con)
     assert quantos(con) == 0
+
+
+def test_desfazer_confirmacao(con, ana):
+    a, b = conta(con, ana), conta(con, ana, "Carteira", 0, "carteira")
+    l = lancar(con, ana, a, 500, "transferencia", destino_id=b, data="2027-03-25")
+    regras.confirmar_lancamento(con, ana, l["id"])
+    assert saldo(con, ana, b) == 500
+    l = regras.voltar_a_previsto(con, ana, l["id"], "2027-03-25")
+    assert (l["situacao"], l["data"]) == ("previsto", "2027-03-25")
+    assert (saldo(con, ana, a), saldo(con, ana, b)) == (100000, 0)
