@@ -294,9 +294,9 @@ def criar_app(config: Config) -> FastAPI:
     @app.get("/manifest.webmanifest")
     def manifesto():
         icones = [dict(src=f"/icones/{t}.png", sizes=f"{t}x{t}", type="image/png", purpose="any") for t in (192, 512)]
-        icones.append(dict(src="/icones/recorte.png", sizes="512x512", type="image/png", purpose="maskable"))
+        icones.append(dict(src="/icones/512.png", sizes="512x512", type="image/png", purpose="maskable"))
         return JSONResponse(dict(name=config.nome, short_name=config.nome[:12], lang="pt-BR", start_url="/", scope="/", display="standalone",
-                                 background_color="#ffffff", theme_color="#ffffff", icons=icones), media_type="application/manifest+json")
+                                 background_color="#F5F2EB", theme_color="#ffffff", icons=icones), media_type="application/manifest+json")
 
     app.mount("/", StaticFiles(directory=WEB))
     return app

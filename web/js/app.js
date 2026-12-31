@@ -11,6 +11,7 @@ const atual = () => (location.hash.slice(1) in TITULOS ? location.hash.slice(1) 
 
 function cabecalho(qual) {
   return h("header", { class: "top" },
+    h("img", { class: "marca", src: "/icones/marca.svg", alt: "", width: 40, height: 40 }),
     h("h1", { tabindex: "-1" }, TITULOS[qual]),
     h("nav", { class: "nav", "aria-label": "Telas" }, MENU.map(([id, nome]) => h("a", { href: `#${id}`, "data-foco": `menu-${id}`, "aria-current": qual === id && "page" }, icone(id), nome))),
     h("button", { class: "icon", "data-foco": "olho", "aria-label": "Esconder os valores", "aria-pressed": String(valoresEscondidos()),
@@ -34,8 +35,8 @@ function linhaDoMes() {
 const ERROS = { "nao-permitido": "Este e-mail não tem acesso ao app. Entre com outro ou peça para incluir este.", "tente-de-novo": "O login não foi concluído. Tente de novo." };
 function entrada() {
   const erro = ERROS[new URLSearchParams(location.search).get("erro")], n = estado.pendentes.length;
-  if (estado.situacao === "sem-nada") return h("main", { class: "entrada" }, h("h1", {}, NOME), h("p", {}, "Sem conexão. Na primeira vez, é preciso ter internet para entrar."), h("button", { class: "btn primary", onclick: carregar }, "Tentar de novo"));
-  return h("main", { class: "entrada" }, h("h1", {}, NOME), h("p", {}, "Quanto dá para gastar, o que vence e para onde foi o dinheiro."),
+  if (estado.situacao === "sem-nada") return h("main", { class: "entrada" }, h("img", { src: "/icones/app.svg", alt: "", width: 96, height: 96 }), h("h1", {}, NOME), h("p", {}, "Sem conexão. Na primeira vez, é preciso ter internet para entrar."), h("button", { class: "btn primary", onclick: carregar }, "Tentar de novo"));
+  return h("main", { class: "entrada" }, h("img", { src: "/icones/app.svg", alt: "", width: 96, height: 96 }), h("h1", {}, NOME), h("p", {}, "Quanto dá para gastar, o que vence e para onde foi o dinheiro."),
     erro && h("p", { class: "erro", role: "alert" }, erro),
     n > 0 && h("p", {}, `${plural(n, "lançamento guardado", "lançamentos guardados")} neste aparelho. O envio acontece quando quem lançou entrar.`),
     h("a", { class: "btn primary", href: "/entrar" }, "Entrar com Google"));
