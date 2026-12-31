@@ -68,6 +68,18 @@ def test_restaurar_de_ponta_a_ponta(tmp_path, con, ana):
     antiga.close()
 
 
+def test_restaurar_com_o_app_ligado(tmp_path, con, ana):
+    """É assim pelo Portainer: o console só existe com o app rodando."""
+    db, pasta = tmp_path / "app.db", tmp_path / "copias"
+    c = conta(con, ana)
+    backup.diaria(db, pasta)
+    lancar(con, ana, c, 5000)
+    backup.restaurar(db, pasta / "diaria-2027-03-18.db", pasta)
+    assert regras.listar_contas(con, ana)[0]["saldo"] == 100000
+    lancar(con, ana, c, 1000)
+    assert regras.listar_contas(con, ana)[0]["saldo"] == 99000
+
+
 def test_restaurar_recusa_arquivo_ruim(tmp_path, con, ana):
     db, ruim, vazio = tmp_path / "app.db", tmp_path / "ruim.db", tmp_path / "vazio.db"
     ruim.write_bytes(b"isto nao e um banco" * 100)

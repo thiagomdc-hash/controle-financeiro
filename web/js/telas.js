@@ -23,7 +23,7 @@ function linhaLancamento(l, { comData, naConta } = {}) {
   return h("li", {}, h("button", { class: "linha", "data-foco": `l${l.id}`, onclick: () => (estado.semRede ? avisar("Para editar, é preciso ter internet.") : janelaLancamento({ l })) },
     h("b", {}, nomeDo(l)), h("span", { class: "valor" }, valorDe(l, naConta)),
     h("small", {}, etiqueta(l), l.situacao === "previsto" && h("span", {}, "Previsto"), l.tipo === "transferencia" && h("span", {}, "Transferência"),
-      h("span", {}, contas), comData && h("span", {}, ddmm(l.data)))),
+      nomeDo(l) !== contas && h("span", {}, contas), comData && h("span", {}, ddmm(l.data)))),
   l.situacao === "previsto" && botaoConfirmar(l));
 }
 
@@ -62,7 +62,7 @@ export function hoje() {
         listaPendentes(),
         estado.previstos.itens.length > 0 && [h("header", {}, h("h3", {}, "A confirmar")), h("ol", { class: "steps" }, estado.previstos.itens.map(passo)),
           estado.previstos.tem_mais && h("p", { class: "apoio" }, "Há mais previstos em Lançamentos.")],
-        h("header", {}, h("h3", {}, "Últimos lançamentos"), estado.ultimos.length > 0 && h("a", { class: "link", href: "#lancamentos" }, h("span", { class: "alvo" }, "Ver todos"))),
+        h("header", {}, h("h3", {}, "Últimos lançamentos"), estado.ultimos.length > 0 && h("a", { class: "link", href: "#lancamentos" }, "Ver todos")),
         estado.ultimos.length ? h("ul", { class: "linhas" }, estado.ultimos.map((l) => linhaLancamento(l, { comData: true }))) : vazio("Nada lançado ainda. Use + Lançamento para incluir.")),
       coluna(`Resumo de ${nomeDoMes(estado.hoje.slice(0, 7))}`, null, h("dl", { class: "stats" },
         linhaDeResumo("Entradas", estado.resumo.entradas), linhaDeResumo("Gastos", estado.resumo.gastos), linhaDeResumo("Saldo de todas as contas", estado.resumo.saldo_total)))),
@@ -188,7 +188,7 @@ export function ajustes() {
       h("section", {},
         h("header", {}, h("h3", {}, "Seus dados")),
         h("p", { class: "apoio" }, "Baixe contas, categorias e lançamentos em planilhas CSV, que abrem no Excel."),
-        h("a", { class: "link", href: "/api/exportar", download: true }, h("span", { class: "alvo" }, "Baixar tudo em CSV")),
+        h("a", { class: "link", href: "/api/exportar", download: true }, "Baixar tudo em CSV"),
         h("p", { class: "notice", vars: { "--c": atrasada ? "var(--stopped)" : "var(--done)" } }, estado.ultimaCopia ? `Última cópia de segurança: ${ddmm(estado.ultimaCopia)}.${atrasada ? " Está atrasada: confira o servidor." : ""}` : "Ainda não há cópia de segurança. Confira o servidor."),
         h("header", {}, h("h3", {}, "Sua conta")),
         h("p", { class: "apoio" }, `${estado.usuario.nome}, ${estado.usuario.email}`),

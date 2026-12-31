@@ -71,5 +71,5 @@ navigator.storage?.persist?.();
 if ("serviceWorker" in navigator) {
   const tinha = Boolean(navigator.serviceWorker.controller);
   navigator.serviceWorker.addEventListener("controllerchange", () => { if (tinha) avisar("O app foi atualizado. Feche e abra para usar a versão nova."); });
-  navigator.serviceWorker.register("/sw.js");
+  navigator.serviceWorker.register("/sw.js").catch(() => { /* sem isso o app funciona, só não abre sem rede */ });
 }

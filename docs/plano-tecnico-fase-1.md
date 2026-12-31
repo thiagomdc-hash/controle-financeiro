@@ -24,13 +24,13 @@
 | `web/` | telas, fila do modo sem internet (`fila.js`), service worker |
 
 ## Tarefas (teste antes do código em cada uma)
-- [ ] 1. Dinheiro, datas e banco com migração
-- [ ] 2. Regras de contas, categorias, lançamentos e saldo
-- [ ] 3. Login, sessão, rotas e isolamento entre contas
-- [ ] 4. CSV e backup com restauração
-- [ ] 5. Telas e fila sem internet
-- [ ] 6. Docker, Caddy, GitHub Actions e README
-- [ ] 7. Conferência em 1280 px e 390 px
+- [x] 1. Dinheiro, datas e banco com migração
+- [x] 2. Regras de contas, categorias, lançamentos e saldo
+- [x] 3. Login, sessão, rotas e isolamento entre contas
+- [x] 4. CSV e backup com restauração
+- [x] 5. Telas e fila sem internet
+- [x] 6. Docker, Caddy, GitHub Actions e README
+- [x] 7. Conferência em 1280 px e 390 px
 
 ## Onde é mais provável errar (cada item tem teste)
 1. A resposta se perde depois de gravar: o reenvio com o mesmo código devolve o original, inclusive se já foi excluído.

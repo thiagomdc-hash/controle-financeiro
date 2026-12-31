@@ -1,0 +1,6 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "demonstracao", "runtimeExecutable": ".venv/Scripts/python.exe", "runtimeArgs": ["-X", "utf8", "demonstracao.py"], "port": 8000 }
+  ]
+}

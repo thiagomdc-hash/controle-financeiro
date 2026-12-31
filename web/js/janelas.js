@@ -63,6 +63,10 @@ const grupo = (rotulo, el) => h("div", { class: "grupo" }, h("span", {}, rotulo)
 function escolha(lista, atual, vazio) {
   const el = h("select", {}, vazio && h("option", { value: "" }, vazio), lista.map((i) => h("option", { value: i.id }, i.nome)));
   el.value = atual ?? (vazio ? "" : lista[0]?.id);
+  if (!el.value && !vazio) { // o que estava escolhido não existe mais: a pessoa decide, o app não adivinha
+    el.prepend(h("option", { value: "", disabled: true }, "Escolha"));
+    el.value = "";
+  }
   return el;
 }
 
@@ -142,6 +146,8 @@ export function janelaLancamento({ l, pendente } = {}) {
     const falhar = (texto, el) => { el.focus(); throw new Error(texto); };
     if (!corpo.valor) falhar("Digite um valor maior que zero.", valor);
     if (!corpo.data) falhar("Escolha a data.", data);
+    if (!corpo.conta_id) falhar("Escolha a conta.", conta);
+    if (tr && !corpo.destino_id) falhar("Escolha a conta de destino.", destino);
     if (tr && corpo.conta_id === corpo.destino_id) falhar("Escolha duas contas diferentes.", destino);
     const nome = corpo.descricao || NOMES_DE_TIPO[tipo];
     if (l) {

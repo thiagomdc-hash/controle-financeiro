@@ -175,7 +175,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
 .dia { display: flex; justify-content: space-between; margin-top: 24px; padding-bottom: 6px; font-size: 13.5px; font-weight: 600; }
 .dia small { font-size: 12px; font-weight: 400; color: var(--text-2); }
 .largo { max-width: 880px; padding: 6px 0 24px; }
-.mes { display: flex; align-items: center; }
+.mes { display: flex; align-items: center; margin-left: -12px; }
 .mes h2 { min-width: 132px; text-align: center; }
 .filtros { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 24px; padding-top: 6px; }
 .notice { margin: 16px 0 6px; }
@@ -186,6 +186,7 @@ dialog .options { margin: 4px 0 0; }
 dialog .grupo { margin-top: 12px; }
 dialog .grupo > span { font-size: 11px; line-height: 14px; color: #2b2b28; }
 .field input.dinheiro { height: 52px; font-size: 30px; font-weight: 300; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.options button { min-width: 44px; }
 .cores { display: flex; flex-wrap: wrap; }
 .cores button { width: 44px; height: 44px; display: grid; place-items: center; }
 .cores button::before { content: ""; width: 22px; height: 22px; border-radius: 50%; background: var(--c); }
@@ -208,7 +209,9 @@ dialog .grupo > span { font-size: 11px; line-height: 14px; color: #2b2b28; }
   .filtros label:last-child { grid-column: 1 / -1; }
   .hero { font-size: min(84px, 21vw); }
 }
-.link .alvo { display: inline-flex; align-items: center; min-height: 44px; }
+.link { min-width: 44px; text-align: left; }
+a.link { display: inline-flex; align-items: center; }
+header .link, li .link, .options .link { text-align: right; justify-content: flex-end; }
 h1:focus { outline: none; }
 .valor.bad { color: var(--bad-text); }
 dialog .nota { margin-top: 16px; }

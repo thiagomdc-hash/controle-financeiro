@@ -1,0 +1,30 @@
+name: Testes
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  testes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13", cache: pip, cache-dependency-path: "requirements*.txt" }
+      - run: pip install -r requirements-dev.txt
+      - run: node --test testes/fila.test.mjs
+      - run: pytest -q -n 4
+  imagem:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Montar e ligar como no servidor
+        env: { APP_URL: "https://financas.exemplo.com", EMAILS_PERMITIDOS: a@exemplo.com, GOOGLE_CLIENT_ID: x, GOOGLE_CLIENT_SECRET: x }
+        run: |
+          docker network create caddy
+          docker compose up -d --build --wait --wait-timeout 90
+          docker exec financas python -m app.backup criar
+          docker exec financas python -m app.backup listar
+          copia=$(docker exec financas python -m app.backup listar | grep manual | head -1)
+          docker exec financas python -m app.backup restaurar "$copia"
+          docker compose restart && docker compose up -d --wait --wait-timeout 90
+      - if: failure()
+        run: docker logs financas

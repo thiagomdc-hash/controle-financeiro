@@ -1,0 +1,26 @@
+name: financas
+services:
+  app:
+    build: .
+    container_name: financas
+    restart: unless-stopped
+    environment:
+      APP_URL: ${APP_URL:?preencha com o endereco do app}
+      EMAILS_PERMITIDOS: ${EMAILS_PERMITIDOS:?preencha com os e-mails}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:?preencha}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:?preencha}
+      APP_NOME: ${APP_NOME:-}
+    volumes:
+      - dados:/dados
+    networks: [caddy]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+
+volumes:
+  dados:
+
+# A rede em que o seu Caddy já está
+networks:
+  caddy:
+    external: true
+    name: ${REDE_CADDY:-caddy}
