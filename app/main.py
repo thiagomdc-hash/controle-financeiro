@@ -15,7 +15,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, StrictBool, StrictInt
 
-from . import backup, datas, exportar, indicadores, login, regras
+from . import backup, belvo, conexao, datas, exportar, indicadores, investimentos, investimentos_simulados, login, pluggy, regras
 from .banco import conectar, migrar
 from .config import Config
 
@@ -64,6 +64,37 @@ class DadosCategoria(BaseModel):
     cor: str
 
 
+Servico = Literal["belvo", "pluggy"]
+CodigoDoBanco = Annotated[str, Field(min_length=1, max_length=100)]
+
+
+class Opcao(BaseModel):
+    servico: Servico
+    conexao: CodigoDoBanco
+    tipo: str = Field(max_length=40)
+    escolhida: StrictBool
+
+
+class MesmoBanco(BaseModel):
+    belvo: CodigoDoBanco
+    pluggy: CodigoDoBanco
+    fonte: Literal["belvo", "pluggy", "nenhum"]
+
+
+class CodigosDoPluggy(BaseModel):
+    client_id: str = Field(max_length=200)
+    segredo: str = Field(max_length=300)
+    itens: list[Annotated[str, Field(max_length=100)]] = Field(max_length=30)
+
+
+class JaConectada(BaseModel):
+    ja_conectada: StrictBool
+
+
+class Investimentos(BaseModel):
+    ids: list[Id] = Field(min_length=1, max_length=200)
+
+
 class NovaCategoria(DadosCategoria):
     tipo: Literal["gasto", "receita"]
 
@@ -97,10 +128,20 @@ def criar_app(config: Config) -> FastAPI:
                 except Exception:
                     log.exception("A busca dos indicadores falhou")
                 await asyncio.sleep(60)  # cada fonte tem o próprio intervalo; aqui só se confere o que venceu
+
+        async def buscar_investimentos():
+            while True:
+                try:
+                    await asyncio.to_thread(investimentos.diaria, config, parar=saindo.is_set)
+                except Exception as e:
+                    log.error("A busca diária dos investimentos falhou (%s)", type(e).__name__)
+                await asyncio.sleep(300)
         saindo = threading.Event()
         tarefas = [asyncio.create_task(repetir())]
         if config.indicadores:
             tarefas.append(asyncio.create_task(buscar_indicadores()))
+        if conexao.disponivel(config):
+            tarefas.append(asyncio.create_task(buscar_investimentos()))
         yield
         saindo.set()
         for t in tarefas:
@@ -108,7 +149,7 @@ def criar_app(config: Config) -> FastAPI:
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=vida)
     prefixo = "__Host-" if config.seguro else ""
-    SESSAO, IDA = prefixo + "sessao", prefixo + "entrar"
+    SESSAO, IDA, IDA_BELVO = prefixo + "sessao", prefixo + "entrar", prefixo + "belvo"
     biscoito = dict(httponly=True, secure=config.seguro, samesite="lax", path="/")
 
     def erro(mensagem: str, status: int) -> JSONResponse:
@@ -193,6 +234,37 @@ def criar_app(config: Config) -> FastAPI:
         r.delete_cookie(IDA, **biscoito)
         return r
 
+    @app.get("/entrar/belvo/cliente.json")
+    def ficha_do_belvo():
+        return belvo.ficha(config)
+
+    @app.get("/entrar/belvo")
+    def entrar_no_belvo(request: Request, con: Con):
+        u = login.quem_e(con, config, request.cookies.get(SESSAO))
+        if not u:
+            return RedirectResponse("/", 303)
+        if not conexao.disponivel(config):
+            return RedirectResponse("/#investimentos", 303)
+        if config.simulado:
+            investimentos.ligar(con, u["id"], "belvo", conexao.cifrar(config, "simulado"))
+            investimentos.iniciar(config, u["id"], "belvo")
+            return RedirectResponse("/#investimentos", 303)
+        endereco, guardar = belvo.comecar(config, u["id"])
+        r = RedirectResponse(endereco, 303)
+        r.set_cookie(IDA_BELVO, guardar, max_age=900, **biscoito)
+        return r
+
+    @app.get("/entrar/belvo/retorno")
+    def retorno_do_belvo(request: Request, con: Con, code: str = "", state: str = ""):
+        u = login.quem_e(con, config, request.cookies.get(SESSAO))
+        cifrada = belvo.terminar(config, u["id"], request.cookies.get(IDA_BELVO, ""), state, code) if u and conexao.disponivel(config) else None
+        if cifrada:
+            investimentos.ligar(con, u["id"], "belvo", cifrada)
+            investimentos.iniciar(config, u["id"], "belvo")
+        r = RedirectResponse("/#investimentos" if cifrada else "/?belvo=nao-concluido#investimentos", 303)
+        r.delete_cookie(IDA_BELVO, **biscoito)
+        return r
+
     @app.post("/api/sair")
     def sair(request: Request, con: Con, u: Usuario):
         login.fechar_sessao(con, request.cookies[SESSAO])
@@ -210,6 +282,7 @@ def criar_app(config: Config) -> FastAPI:
                     categorias=regras.listar_categorias(con, u["id"]), cores=regras.CORES, resumo=regras.resumo(con, u["id"], hoje[:7]),
                     previstos=regras.listar_lancamentos(con, u["id"], situacao="previsto", limite=6),
                     ultimos=regras.listar_lancamentos(con, u["id"], situacao="realizado", limite=6)["itens"],
+                    investimentos=investimentos.gravados(con, u["id"]),
                     ultima_copia=copia.stem.removeprefix("diaria-") if copia else None)
 
     @app.get("/api/lancamentos")
@@ -257,6 +330,10 @@ def criar_app(config: Config) -> FastAPI:
     def ajuste(con: Con, u: Usuario, id: Id, d: Ajuste):
         return regras.ajustar_saldo(con, u["id"], id, d.saldo_real, d.pedido)
 
+    @app.post("/api/contas/{id}/conectada")
+    def conta_ja_conectada(con: Con, u: Usuario, id: Id, d: JaConectada):
+        return regras.marcar_conectada(con, u["id"], id, d.ja_conectada)
+
     @app.post("/api/contas/{id}/arquivar")
     def arquivar_conta(con: Con, u: Usuario, id: Id):
         return regras.arquivar_conta(con, u["id"], id, True)
@@ -284,6 +361,62 @@ def criar_app(config: Config) -> FastAPI:
     @app.get("/api/indicadores")
     def ver_indicadores(u: Usuario):
         return indicadores.ler(config.pasta)
+
+    @app.get("/api/investimentos")
+    def ver_investimentos(con: Con, u: Usuario):
+        return investimentos.ver(con, config, u["id"])
+
+    @app.put("/api/investimentos/opcoes")
+    def escolher_investimento(con: Con, u: Usuario, d: Opcao):
+        investimentos.escolher(con, u["id"], d.servico, d.conexao, d.tipo, d.escolhida)
+        return investimentos.ver(con, config, u["id"])
+
+    @app.put("/api/investimentos/mesmo-banco")
+    def responder_mesmo_banco(con: Con, u: Usuario, d: MesmoBanco):
+        investimentos.mesmo_banco(con, u["id"], d.belvo, d.pluggy, d.fonte)
+        if d.fonte != "nenhum":
+            investimentos.iniciar(config, u["id"], d.fonte)
+        return investimentos.ver(con, config, u["id"])
+
+    @app.post("/api/investimentos/buscar")
+    def buscar_investimentos_agora(con: Con, u: Usuario):
+        ligados = [s for s, c in investimentos.ver(con, config, u["id"])["conexoes"].items() if c["situacao"] == "conectado"]
+        if not ligados:
+            raise regras.Recusa("Conecte o Belvo ou o Pluggy antes de buscar.", 409)
+        investimentos.iniciar(config, u["id"], *ligados)
+        return investimentos.ver(con, config, u["id"])
+
+    @app.post("/api/investimentos/gravar")
+    def gravar_investimentos(con: Con, u: Usuario, d: Investimentos):
+        investimentos.confirmar(con, u["id"], d.ids)
+        return investimentos.ver(con, config, u["id"])
+
+    @app.post("/api/investimentos/desfazer")
+    def desfazer_investimentos(con: Con, u: Usuario, d: Investimentos):
+        investimentos.desfazer(con, u["id"], d.ids)
+        return investimentos.ver(con, config, u["id"])
+
+    @app.delete("/api/investimentos/{id}")
+    def excluir_investimento(con: Con, u: Usuario, id: Id):
+        investimentos.excluir(con, u["id"], id)
+        return {"ok": True}
+
+    @app.post("/api/conexoes/pluggy")
+    def conectar_pluggy(con: Con, u: Usuario, d: CodigosDoPluggy):
+        if not conexao.disponivel(config):
+            raise regras.Recusa("A conexão de investimentos ainda não foi ativada no servidor.", 409)
+        if config.simulado:  # nada do que foi digitado é usado nem guardado
+            cifrada, desde = conexao.cifrar(config, json.dumps(investimentos_simulados.CODIGOS)), datas.hoje().isoformat()
+        else:
+            cifrada, desde = pluggy.conferir(con, config, u["id"], d.client_id, d.segredo, d.itens)
+        investimentos.ligar(con, u["id"], "pluggy", cifrada, desde)
+        investimentos.iniciar(config, u["id"], "pluggy")
+        return investimentos.ver(con, config, u["id"])
+
+    @app.delete("/api/conexoes/{servico}")
+    def desligar_conexao(con: Con, u: Usuario, servico: Servico):
+        investimentos.desligar(con, u["id"], servico)
+        return investimentos.ver(con, config, u["id"])
 
     @app.get("/api/exportar")
     def baixar(con: Con, u: Usuario):

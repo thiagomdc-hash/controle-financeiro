@@ -3,7 +3,7 @@ import csv
 import io
 import zipfile
 
-from . import regras
+from . import investimentos, regras
 from .datas import br
 from .dinheiro import numero
 
@@ -23,11 +23,12 @@ def _csv(cabecalho: list[str], linhas) -> bytes:
 
 
 def gerar_zip(con, usuario: int) -> bytes:
-    con.execute("BEGIN")  # as três planilhas saem do mesmo instante
+    con.execute("BEGIN")  # as planilhas saem do mesmo instante
     try:
         contas = regras.listar_contas(con, usuario, arquivadas=True)
         categorias = regras.listar_categorias(con, usuario)
         lancamentos = con.execute(regras._CONSULTA + "AND l.excluido_em IS NULL ORDER BY l.data, l.id", (usuario,)).fetchall()
+        conectados = investimentos.gravados(con, usuario)
     finally:
         con.execute("COMMIT")
     sim = lambda v: "sim" if v else "não"
@@ -38,6 +39,9 @@ def gerar_zip(con, usuario: int) -> bytes:
         "categorias.csv": _csv(["Nome", "Tipo", "Arquivada"], ([t(c["nome"]), c["tipo"], sim(c["arquivada"])] for c in categorias)),
         "lancamentos.csv": _csv(["Data", "Descrição", "Tipo", "Situação", "Valor", "Conta", "Outra conta", "Categoria"], (
             [br(l["data"]), t(l["descricao"]), l["tipo"], l["situacao"], numero(l["valor"]), t(l["conta"]), t(l["outra_conta"]), t(l["categoria"])] for l in lancamentos)),
+        "investimentos.csv": _csv(["Instituição", "Tipo", "Nome", "Valor bruto", "Vencimento", "Atualizado em", "Origem"], (
+            [t(g["instituicao"]), g["nome"], t(i["nome"]), "" if i["valor"] is None else numero(i["valor"]), i["vencimento"] and br(i["vencimento"]), br(g["quando"][:10]), g["servico"].capitalize()]
+            for g in conectados for i in g["itens"])),
     }
     saida = io.BytesIO()
     with zipfile.ZipFile(saida, "w", zipfile.ZIP_DEFLATED) as z:

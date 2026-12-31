@@ -52,6 +52,20 @@ financas.exemplo.com {
 }
 ```
 
+### 4. Investimentos conectados (opcional)
+O app busca uma vez por dia, no Belvo e no Pluggy, o valor dos investimentos que a pessoa escolher. Regras em [docs/plano-investimentos.md](docs/plano-investimentos.md).
+
+1. Crie uma chave neste computador. Ela protege as autorizações guardadas no servidor:
+   ```powershell
+   py -3.13 -c "import secrets; print(secrets.token_hex(32))"
+   ```
+2. No Portainer, coloque o resultado em `INVESTIMENTOS_CHAVE` e atualize a stack. Guarde uma cópia em lugar seguro, como o seu gerenciador de senhas. Se a chave mudar, cada pessoa só precisa conectar de novo.
+3. No app, abra **Ajustes > Abrir investimentos** e conecte um dos dois, ou ambos:
+   - **Belvo:** entre no site deles. Antes, confira se `https://SEU-ENDERECO/entrar/belvo/cliente.json` abre **de fora da sua rede**. O Belvo lê esse endereço para reconhecer o app.
+   - **Pluggy:** em [passport.pluggy.ai](https://passport.pluggy.ai), conecte os bancos, abra **Acesso via API** e crie o acesso. Cole os códigos só na tela do FinUp. O código secreto vale 180 dias, e o app avisa perto do fim.
+
+Sem a chave, essa parte fica desligada e o resto funciona igual.
+
 ### Atualizar
 Na stack, use **Pull and redeploy**. Se a versão nova mudar o banco, o app faz uma cópia antes.
 

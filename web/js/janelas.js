@@ -11,7 +11,7 @@ export function devolverFoco() {
 }
 
 /** `salvar` lança erro para manter a janela aberta com a mensagem. */
-export function janela({ titulo, campos, salvar, rotulo = "Salvar", excluir, solida, larga }) {
+export function janela({ titulo, campos, salvar, rotulo = "Salvar", excluir, solida, larga, marca }) {
   focoAoVoltar = document.activeElement?.dataset?.foco || focoAoVoltar;
   const erro = h("p", { class: "erro", role: "alert", hidden: true });
   const botao = salvar && h("button", { class: "btn primary" }, rotulo);
@@ -24,7 +24,7 @@ export function janela({ titulo, campos, salvar, rotulo = "Salvar", excluir, sol
   };
   const d = h("dialog", { "aria-label": titulo, ...((solida || larga) && { class: larga ? "solida larga" : "solida" }) },
     h("form", { novalidate: true, onsubmit: (e) => { e.preventDefault(); if (salvar && !botao.disabled) tentar(salvar); } },
-      h("h2", {}, titulo), campos, erro,
+      h("h2", {}, marca, titulo), campos, erro,
       h("div", { class: "actions" },
         excluir && h("button", { type: "button", class: "btn danger", onclick: () => tentar(excluir.acao) }, excluir.rotulo),
         h("button", { type: "button", class: "btn", onclick: fechar }, salvar ? "Cancelar" : "Fechar"), botao)));
@@ -39,7 +39,7 @@ export function janela({ titulo, campos, salvar, rotulo = "Salvar", excluir, sol
   return d;
 }
 
-const campo = (rotulo, el) => h("label", { class: "field" }, rotulo, el);
+export const campo = (rotulo, el) => h("label", { class: "field" }, rotulo, el);
 
 function campoValor(inicial) {
   const el = h("input", { class: "dinheiro", inputmode: "numeric", autocomplete: "off", placeholder: "0,00", value: inicial ? partes(inicial).join(",") : "" });
@@ -48,7 +48,7 @@ function campoValor(inicial) {
 }
 
 /** Escolha exclusiva, em texto simples. */
-function opcoes(rotulo, lista, atual, aoTrocar = () => {}) {
+export function opcoes(rotulo, lista, atual, aoTrocar = () => {}) {
   const el = h("div", { class: "options", role: "group", "aria-label": rotulo }, lista.map(([v, nome]) =>
     h("button", { type: "button", "aria-pressed": String(v === atual), onclick: () => {
       el.valor = v;
@@ -58,7 +58,7 @@ function opcoes(rotulo, lista, atual, aoTrocar = () => {}) {
   el.valor = atual;
   return el;
 }
-const grupo = (rotulo, el) => h("div", { class: "grupo" }, h("span", {}, rotulo), el);
+export const grupo = (rotulo, el) => h("div", { class: "grupo" }, h("span", {}, rotulo), el);
 
 function escolha(lista, atual, vazio) {
   const el = h("select", {}, vazio && h("option", { value: "" }, vazio), lista.map((i) => h("option", { value: i.id }, i.nome)));
@@ -199,11 +199,13 @@ export function janelaConta(c) {
   const uso = opcoes("Uso", [[true, "Dia a dia"], [false, "Guardado"]], c?.dia_a_dia ?? true);
   const tipo = escolha(TIPOS_DE_CONTA.map(([id, n]) => ({ id, nome: n })), c?.tipo);
   tipo.addEventListener("change", () => uso.children[["poupanca", "investimento"].includes(tipo.value) ? 1 : 0].click());
+  const conectada = c?.tipo === "investimento" && estado.investimentos.length > 0 && opcoes("Já aparece nos investimentos conectados?", [[true, "Sim"], [false, "Não"]], c.ja_conectada);
   const saldo = campoSaldo(c?.saldo_inicial ?? 0), data = h("input", { type: "date", max: estado.hoje, min: "2000-01-01", value: c?.data_inicial ?? estado.hoje });
   janela({
     titulo: c ? "Editar conta" : "Incluir conta",
     campos: [
       campo("Nome", nome), campo("Tipo", tipo), grupo("Uso", uso),
+      conectada && grupo("Já aparece nos investimentos conectados?", conectada),
       h("p", { class: "nota apoio" }, c ? "Saldo no dia em que a conta começou no app:" : "Quanto há na conta agora:"),
       saldo.campos, campo(c ? "Data do saldo inicial" : "Data desse saldo", data),
     ],
@@ -211,6 +213,7 @@ export function janelaConta(c) {
       if (!nome.value.trim()) { nome.focus(); throw new Error("Dê um nome para a conta."); }
       const corpo = { nome: nome.value, tipo: tipo.value, dia_a_dia: uso.valor, saldo_inicial: saldo.ler(), data_inicial: data.value };
       await api(c ? "PUT" : "POST", c ? `contas/${c.id}` : "contas", corpo);
+      if (conectada && conectada.valor !== c.ja_conectada && tipo.value === "investimento") await api("POST", `contas/${c.id}/conectada`, { ja_conectada: conectada.valor });
       return mudar(() => {}, `${nome.value.trim()}: ${c ? "mudança salva" : "conta incluída"}`);
     },
     excluir: c && { rotulo: "Arquivar", acao: async () => {

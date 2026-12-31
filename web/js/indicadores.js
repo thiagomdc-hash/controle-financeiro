@@ -9,7 +9,7 @@ const GRUPOS = [
     { id: "dolar", nome: "Dólar", tipo: "cotacao", antes: "R$", casas: 2, sobre: "Quanto custa um dólar no câmbio comercial. No cartão ou em espécie, o preço é maior." },
     { id: "euro", nome: "Euro", tipo: "cotacao", antes: "R$", casas: 2, sobre: "Quanto custa um euro no câmbio comercial." },
     { id: "ibovespa", nome: "Ibovespa", tipo: "cotacao", casas: 0, sobre: "Média das ações mais negociadas na bolsa brasileira, em pontos." },
-    { id: "bitcoin", nome: "Bitcoin", tipo: "cotacao", periodo: "em 24 h", antes: "R$", casas: 0, sobre: "Preço de um bitcoin em reais. É negociado 24 horas, todos os dias." }] },
+    { id: "bitcoin_usd", nome: "Bitcoin", tipo: "cotacao", periodo: "em 24 h", antes: "US$", casas: 0, sobre: "Preço de um bitcoin em dólares. É negociado 24 horas, todos os dias." }] },
   { titulo: "Juros", fontes: "Fonte: Banco Central. Juro real calculado pelo app.", itens: [
     { id: "selic", nome: "Selic", tipo: "taxa", unidade: "ao ano", sobre: "O juro básico do país, definido pelo Banco Central. Serve de base para empréstimos e para a renda fixa." },
     { id: "cdi", nome: "CDI", tipo: "taxa", unidade: "ao ano", sobre: "A taxa que CDBs e fundos usam como referência: “100% do CDI” rende isto, antes do imposto." },
@@ -22,7 +22,8 @@ const GRUPOS = [
     { id: "previsao", nome: "Previsão do IPCA", tipo: "taxa", sobre: "O que o mercado espera para a inflação do ano, segundo o boletim Focus." }] },
 ];
 
-let dados = null, tentativa = 0;
+const QUANTOS = GRUPOS.flatMap((g) => g.itens).length;
+let dados = null, tentativa = 0, pressa = 12;
 
 /** Pede ao servidor o que ele já tem guardado. A tela só é redesenhada se ainda estiver aberta. */
 async function atualizar() {
@@ -34,7 +35,8 @@ async function atualizar() {
     if (e.status) carregar();
     return;
   }
-  if (!Object.keys(dados).length) tentativa -= 50000; // servidor recém-ligado: os números chegam em segundos
+  // Servidor recém-ligado: os números chegam aos poucos, em segundos. O limite evita insistir se uma fonte estiver fora
+  if (Object.keys(dados).length < QUANTOS && pressa-- > 0) tentativa -= 50000;
   if (location.hash === "#indicadores") dispatchEvent(new Event("redesenhar"));
 }
 setInterval(() => { if (!document.hidden && location.hash === "#indicadores") atualizar(); }, 5000);

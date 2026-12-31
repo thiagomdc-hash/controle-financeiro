@@ -57,11 +57,11 @@ def migrar(caminho: Path, pasta_copias: Path, pasta: Path = MIGRACOES) -> None:
     versoes = {int(p.name[:3]): p for p in sorted(pasta.glob("*.sql"))}
     con = conectar(caminho)
     try:
-        atual = con.execute("PRAGMA user_version").fetchone()[0]
+        atual = existia = con.execute("PRAGMA user_version").fetchone()[0]
         if atual > max(versoes):
             raise RuntimeError(f"O banco é da versão {atual}, mais nova que este app. Use a versão mais recente do app.")
         for versao in (v for v in sorted(versoes) if v > atual):
-            if atual:
+            if existia:  # banco novo não tem o que copiar
                 copiar(caminho, pasta_copias / f"antes-da-versao-{versao}-{datetime.now():%Y%m%d-%H%M%S}.db")
             sql = versoes[versao].read_text(encoding="utf-8")
             try:

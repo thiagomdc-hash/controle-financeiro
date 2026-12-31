@@ -1,13 +1,14 @@
 // Ponto de partida: cabeçalho, troca de tela e avisos do navegador.
 import { aoMudar, carregar, estado, meusPendentes, sincronizar } from "./estado.js";
 import { devolverFoco, janelaLancamento } from "./janelas.js";
+import { investimentos } from "./investimentos.js";
 import { indicadores } from "./indicadores.js";
 import * as telas from "./telas.js";
 import { $, avisar, diasNoMes, esconderValores, h, hojeAqui, icone, nomeDoMes, plural, valoresEscondidos } from "./util.js";
 
 const MENU = [["hoje", "Hoje"], ["lancamentos", "Lançamentos"], ["contas", "Contas"], ["planos", "Planos"], ["relatorios", "Relatórios"], ["indicadores", "Indicadores"]];
-const TITULOS = Object.fromEntries([...MENU, ["ajustes", "Ajustes"]]);
-const TELAS = { ...telas, indicadores };
+const TITULOS = Object.fromEntries([...MENU, ["ajustes", "Ajustes"], ["investimentos", "Investimentos"]]);
+const TELAS = { ...telas, indicadores, investimentos };
 const NOME = document.title;
 const atual = () => (location.hash.slice(1) in TITULOS ? location.hash.slice(1) : "hoje");
 
@@ -18,8 +19,8 @@ function cabecalho(qual) {
     h("nav", { class: "nav", "aria-label": "Telas" }, MENU.map(([id, nome]) => h("a", { href: `#${id}`, "data-foco": `menu-${id}`, "aria-current": qual === id && "page" }, icone(id), nome))),
     h("button", { class: "icon", "data-foco": "olho", "aria-label": "Esconder os valores", "aria-pressed": String(valoresEscondidos()),
       onclick: () => { esconderValores(!valoresEscondidos()); desenhar(); } }, icone(valoresEscondidos() ? "olhoFechado" : "olho")),
-    h("a", { class: "icon", href: "#ajustes", "data-foco": "ajustes", "aria-label": "Ajustes", "aria-current": qual === "ajustes" && "page" }, icone("ajustes")),
-    h("button", { class: "btn primary", "data-foco": "novo", "aria-label": "Incluir lançamento", onclick: () => janelaLancamento() },
+    h("a", { class: "icon", href: "#ajustes", "data-foco": "ajustes", "aria-label": "Ajustes", "aria-current": ["ajustes", "investimentos"].includes(qual) && "page" }, icone("ajustes")),
+    qual !== "investimentos" && h("button", { class: "btn primary", "data-foco": "novo", "aria-label": "Incluir lançamento", onclick: () => janelaLancamento() },
       h("span", { class: "texto" }, "+ Lançamento"), h("span", { class: "plus" }, "+")));
 }
 

@@ -16,7 +16,7 @@ log = logging.getLogger("uvicorn.error")
 ARQUIVO = "indicadores.json"
 RAPIDO, DIARIO = timedelta(minutes=15), timedelta(days=1)
 TENTAR_DE_NOVO = timedelta(minutes=15)
-RAPIDOS = {"dolar", "euro", "bitcoin", "ibovespa"}
+RAPIDOS = {"dolar", "euro", "bitcoin_usd", "ibovespa"}
 ATRASO = {True: timedelta(minutes=45), False: timedelta(days=2)}
 
 
@@ -63,14 +63,14 @@ def _por_dia(pontos, agora) -> list:
 # ---------- fontes: cada uma devolve {indicador: campos} ----------
 
 def _cambio(pedir, agora):
-    r = pedir("https://economia.awesomeapi.com.br/json/last/USD-BRL,EUR-BRL,BTC-BRL")
+    r = pedir("https://economia.awesomeapi.com.br/json/last/USD-BRL,EUR-BRL,BTC-USD")
     return {nome: dict(valor=_preco(r[par]["bid"]), variacao=_numero(r[par]["pctChange"]), quando=_instante(r[par]["timestamp"]).isoformat())
-            for nome, par in (("dolar", "USDBRL"), ("euro", "EURBRL"), ("bitcoin", "BTCBRL"))}
+            for nome, par in (("dolar", "USDBRL"), ("euro", "EURBRL"), ("bitcoin_usd", "BTCUSD"))}
 
 
-def _historico_do_cambio(nome, moeda):
+def _historico_do_cambio(nome, moeda, em="BRL"):
     def buscar(pedir, agora):
-        r = pedir(f"https://economia.awesomeapi.com.br/json/daily/{moeda}-BRL/360")
+        r = pedir(f"https://economia.awesomeapi.com.br/json/daily/{moeda}-{em}/360")
         return {nome: dict(serie=_por_dia([(_instante(q["timestamp"]), _preco(q["bid"])) for q in r], agora))}
     return buscar
 
@@ -150,7 +150,7 @@ FONTES = {
     "bolsa": (RAPIDO, _bolsa),
     "historico-dolar": (DIARIO, _historico_do_cambio("dolar", "USD")),
     "historico-euro": (DIARIO, _historico_do_cambio("euro", "EUR")),
-    "historico-bitcoin": (DIARIO, _historico_do_cambio("bitcoin", "BTC")),
+    "historico-bitcoin-usd": (DIARIO, _historico_do_cambio("bitcoin_usd", "BTC", "USD")),
     "historico-bolsa": (DIARIO, _historico_da_bolsa),
     "selic": (DIARIO, _taxa("selic", 432)),
     "cdi": (DIARIO, _taxa("cdi", 4389)),

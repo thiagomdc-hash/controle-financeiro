@@ -1,4 +1,5 @@
 // As telas. Cada função devolve o conteúdo do painel.
+import { investimentosGravados } from "./investimentos.js";
 import { contasAtivas, estado, meusPendentes, mudar, sair } from "./estado.js";
 import { devolverFoco, janelaAjuste, janelaCategoria, janelaConta, janelaLancamento, janelaPendente, NOMES_DE_TIPO, TIPOS_DE_CONTA } from "./janelas.js";
 import { api, avisar, brl, ddmm, diaLongo, diasEntre, h, icone, maiuscula, nomeDoMes, partes, plural, somarMes, valoresEscondidos } from "./util.js";
@@ -65,13 +66,29 @@ export function hoje() {
         h("header", {}, h("h3", {}, "Últimos lançamentos"), estado.ultimos.length > 0 && h("a", { class: "link", href: "#lancamentos" }, "Ver todos")),
         estado.ultimos.length ? h("ul", { class: "linhas" }, estado.ultimos.map((l) => linhaLancamento(l, { comData: true }))) : vazio("Nada lançado ainda. Use + Lançamento para incluir.")),
       coluna(`Resumo de ${nomeDoMes(estado.hoje.slice(0, 7))}`, null, h("dl", { class: "stats" },
-        linhaDeResumo("Entradas", estado.resumo.entradas), linhaDeResumo("Gastos", estado.resumo.gastos), linhaDeResumo("Saldo de todas as contas", estado.resumo.saldo_total)))),
+        linhaDeResumo("Entradas", estado.resumo.entradas), linhaDeResumo("Gastos", estado.resumo.gastos), linhaDeResumo("Saldo de todas as contas", estado.resumo.saldo_total), linhasDoPatrimonio()))),
   ];
 }
 
-function numeroGrande(c) {
+/** Só aparece quando há investimentos conectados. */
+function linhasDoPatrimonio(total = true) {
+  const r = estado.resumo;
+  return r.investimentos !== null && [linhaDeResumo("Investimentos", r.investimentos), r.repetido !== 0 && h("div", {}, h("dt", {}, "Contas fora da soma"), h("dd", {}, brl(-r.repetido))),
+    total && linhaDeResumo("Patrimônio total", r.patrimonio)];
+}
+
+/** Conta de investimento feita à mão pode ser o mesmo dinheiro que veio de uma conexão: quem sabe é a pessoa. */
+function perguntasDeContaRepetida() {
+  if (estado.resumo.investimentos === null) return null;
+  const responder = (c, sim) => () => mudar(() => api("POST", `contas/${c.id}/conectada`, { ja_conectada: sim }), sim ? `${c.nome}: fora da soma, já está nos conectados` : `${c.nome}: entra no patrimônio`);
+  return contasAtivas().filter((c) => c.tipo === "investimento" && c.ja_conectada === null).map((c) => h("div", { class: "notice", role: "group", "aria-label": `${c.nome} e os investimentos conectados`, vars: { "--c": "var(--partial)" } },
+    h("p", {}, `O dinheiro da conta ${c.nome} já aparece nos investimentos conectados? Até você responder, ela fica fora do patrimônio total.`),
+    h("div", { class: "respostas" }, link("Sim, já aparece", `conectada-sim${c.id}`, responder(c, true)), link("Não, somar", `conectada-nao${c.id}`, responder(c, false)))));
+}
+
+function numeroGrande(c, medio) {
   const [reais, cent] = partes(c);
-  return h("p", { class: c < 0 ? "hero bad" : "hero" }, h("small", { class: "cifra" }, `${c < 0 && !valoresEscondidos() ? "-" : ""}R$`),
+  return h("p", { class: `hero${c < 0 ? " bad" : ""}${medio ? " medio" : ""}` }, h("small", { class: "cifra" }, `${c < 0 && !valoresEscondidos() ? "-" : ""}R$`),
     valoresEscondidos() ? "••••" : [reais, h("small", {}, `,${cent}`)]);
 }
 
@@ -152,15 +169,16 @@ export function contas() {
   if (estado.semRede) return [faixa("Contas", "Sem conexão"), h("div", { class: "largo" }, avisoSemRede())];
   const tipo = Object.fromEntries(TIPOS_DE_CONTA), ativas = contasAtivas(), arquivadas = estado.contas.filter((c) => c.arquivada);
   const uma = (c) => h("li", {}, h("button", { class: "linha", "data-foco": `conta${c.id}`, onclick: () => janelaConta(c) },
-    h("b", {}, c.nome), h("span", { class: c.saldo < 0 ? "valor bad" : "valor" }, brl(c.saldo)), h("small", {}, tipo[c.tipo])),
+    h("b", {}, c.nome), h("span", { class: c.saldo < 0 ? "valor bad" : "valor" }, brl(c.saldo)), h("small", {}, tipo[c.tipo], c.ja_conectada && h("span", {}, "Já está nos conectados"))),
   link("Ajustar saldo", `ajuste${c.id}`, () => janelaAjuste(c), { "aria-label": `Ajustar saldo: ${c.nome}` }));
   const lista = (dia, texto) => { const l = ativas.filter((c) => c.dia_a_dia === dia); return l.length ? h("ul", { class: "linhas" }, l.map(uma)) : vazio(texto); };
   return [
     faixa("Contas", plural(ativas.length, "conta", "contas"), h("div", { class: "options" }, link("Incluir conta", "nova-conta", () => janelaConta()))),
     h("div", { class: "cols" },
       coluna("Dia a dia", null, lista(true, "Nenhuma conta do dia a dia. Inclua a do banco ou a carteira.")),
-      coluna("Guardado", null, lista(false, "Nenhuma conta aqui. Poupança e investimentos ficam nesta coluna.")),
-      coluna("Resumo", null, h("dl", { class: "stats" }, linhaDeResumo("Dia a dia", estado.resumo.saldo_dia_a_dia), linhaDeResumo("Guardado", estado.resumo.saldo_total - estado.resumo.saldo_dia_a_dia), linhaDeResumo("Saldo de todas as contas", estado.resumo.saldo_total)),
+      coluna("Guardado", null, lista(false, "Nenhuma conta aqui. Poupança e investimentos ficam nesta coluna."), investimentosGravados(), perguntasDeContaRepetida()),
+      coluna(estado.resumo.investimentos === null ? "Resumo" : "Patrimônio total", null, estado.resumo.investimentos !== null && numeroGrande(estado.resumo.patrimonio, true),
+        h("dl", { class: "stats" }, linhaDeResumo("Dia a dia", estado.resumo.saldo_dia_a_dia), linhaDeResumo("Guardado", estado.resumo.saldo_total - estado.resumo.saldo_dia_a_dia), linhaDeResumo("Saldo de todas as contas", estado.resumo.saldo_total), linhasDoPatrimonio(false)),
         arquivadas.length > 0 && [h("header", {}, h("h3", {}, "Arquivadas")), h("ul", { class: "linhas" }, arquivadas.map((c) => h("li", {}, h("div", { class: "linha" }, h("b", {}, c.nome)),
           link("Reativar", `reativar${c.id}`, () => mudar(() => api("POST", `contas/${c.id}/reativar`), `${c.nome}: reativada`), { "aria-label": `Reativar: ${c.nome}` }))))])),
   ];
@@ -186,6 +204,9 @@ export function ajustes() {
       coluna("Categorias de gasto", link("Incluir", "nova-gasto", () => janelaCategoria("gasto"), { "aria-label": "Incluir categoria de gasto" }), categorias("gasto")),
       coluna("Categorias de receita", link("Incluir", "nova-receita", () => janelaCategoria("receita"), { "aria-label": "Incluir categoria de receita" }), categorias("receita")),
       h("section", {},
+        h("header", {}, h("h3", {}, "Investimentos")),
+        h("p", { class: "apoio" }, "Traga o valor dos seus investimentos pelo Belvo ou pelo Pluggy, uma vez por dia. Você escolhe o que entra."),
+        h("a", { class: "link", href: "#investimentos", "data-foco": "investimentos" }, "Abrir investimentos"),
         h("header", {}, h("h3", {}, "Seus dados")),
         h("p", { class: "apoio" }, "Baixe contas, categorias e lançamentos em planilhas CSV, que abrem no Excel."),
         h("a", { class: "link", href: "/api/exportar", download: true }, "Baixar tudo em CSV"),

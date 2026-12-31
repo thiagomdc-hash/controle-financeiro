@@ -4,6 +4,7 @@ App pessoal de finanças. Leia antes de mexer:
 - `PROMPT-INICIAL.md`: o pedido original, com as regras do dinheiro e as fases.
 - `docs/plano-fase-1.md`: as regras ajustadas e aprovadas. **Onde divergir do pedido original, vale este.**
 - `docs/plano-indicadores.md`: regras e fontes da aba Indicadores.
+- `docs/plano-investimentos.md`: regras e segurança dos investimentos pelo Belvo e pelo Pluggy.
 - `DESIGN.md`: o visual. Nada de cor, tamanho ou sombra fora dele.
 - `README.md`: como rodar, testar, publicar e restaurar.
 
@@ -32,9 +33,10 @@ node --test testes/fila.test.mjs
 - Sem botão para baixar o banco inteiro: ele tem os dados de todas as pessoas. Cada uma baixa só o próprio CSV.
 
 ## Situação (atualize ao avançar)
-Em 30/12/2026:
+Em 31/12/2026:
 - **Fase 1:** programada. Testes e montagem no Docker passam no GitHub. Aprovação final pendente.
 - **Publicação:** em andamento. Falta saber o endereço do app e se o Caddy roda em contêiner, e em qual rede. Se ele estiver direto no servidor, o `docker-compose.yml` precisa mudar.
 - **Ainda não testado:** login real do Google, Caddy e instalação num celular.
 - **Aba Indicadores:** programada, com testes. `INDICADORES=0` desliga a busca na internet, e os testes usam isso.
+- **Investimentos conectados (Belvo e Pluggy):** programados, com testes. O Belvo real foi lido em 31/12/2026, fora do servidor, antes de o código ser dividido com o Pluggy. O Pluggy real nunca foi testado. Falta conferir os totais com os bancos e testar no app publicado, com `INVESTIMENTOS_CHAVE`.
 - **Fase 2** (contas que se repetem, "Livre no mês" e Hoje completa): não começou. A prévia aprovada da tela Hoje é `previa/hoje.html`.

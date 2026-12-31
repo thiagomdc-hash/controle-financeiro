@@ -10,6 +10,7 @@ services:
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:?preencha}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:?preencha}
       APP_NOME: ${APP_NOME:-}
+      INVESTIMENTOS_CHAVE: ${INVESTIMENTOS_CHAVE:-}
     volumes:
       - dados:/dados
     networks: [caddy]

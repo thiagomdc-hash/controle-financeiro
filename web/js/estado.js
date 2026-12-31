@@ -5,7 +5,7 @@ import { api, avisar, brl, definirUsuario, hojeAqui, plural, SemRede } from "./u
 export const estado = {
   situacao: "abrindo", // abrindo | entrar | pronto | sem-nada
   usuario: null, hoje: hojeAqui(), contas: [], categorias: [], cores: [],
-  resumo: null, previstos: { itens: [] }, ultimos: [], ultimaCopia: null,
+  resumo: null, previstos: { itens: [] }, ultimos: [], ultimaCopia: null, investimentos: [],
   semRede: false, pendentes: [],
 };
 let desenhar = () => {};
@@ -23,7 +23,7 @@ export async function carregar() {
   try {
     const d = await api("GET", "inicio");
     Object.assign(estado, { situacao: "pronto", semRede: false, usuario: d.usuario, hoje: d.hoje, contas: d.contas, categorias: d.categorias,
-      cores: d.cores, resumo: d.resumo, previstos: d.previstos, ultimos: d.ultimos, ultimaCopia: d.ultima_copia });
+      cores: d.cores, resumo: d.resumo, previstos: d.previstos, ultimos: d.ultimos, ultimaCopia: d.ultima_copia, investimentos: d.investimentos });
     definirUsuario(d.usuario.id);
     const { id, nome, email } = d.usuario;
     await nomes.guardar({

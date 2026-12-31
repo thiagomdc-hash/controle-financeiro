@@ -74,7 +74,8 @@ def _conta_por_id(con, usuario, id_) -> dict:
 
 def _conta_publica(c) -> dict:
     return {k: c[k] for k in ("id", "nome", "tipo", "saldo_inicial", "data_inicial", "saldo")} | {
-        "dia_a_dia": bool(c["dia_a_dia"]), "arquivada": bool(c["arquivada_em"])}
+        "dia_a_dia": bool(c["dia_a_dia"]), "arquivada": bool(c["arquivada_em"]),
+        "ja_conectada": None if c["ja_conectada"] is None else bool(c["ja_conectada"])}
 
 
 def listar_contas(con, usuario, arquivadas=False) -> list[dict]:
@@ -109,6 +110,16 @@ def editar_conta(con, usuario, id_, d) -> dict:
             raise Recusa("Há lançamentos antes dessa data. Escolha uma data anterior a eles.")
         con.execute("UPDATE contas SET nome=?,tipo=?,dia_a_dia=?,saldo_inicial=?,data_inicial=? WHERE usuario_id=? AND id=?",
                     (*campos, usuario, id_))
+        con.execute("UPDATE contas SET ja_conectada=NULL WHERE usuario_id=? AND id=? AND tipo<>'investimento'", (usuario, id_))
+    return _conta_por_id(con, usuario, id_)
+
+
+def marcar_conectada(con, usuario, id_, ja_conectada: bool) -> dict:
+    """A pessoa diz se o dinheiro desta conta já aparece nos investimentos conectados."""
+    with gravar(con):
+        if _conta_ativa(con, usuario, id_)["tipo"] != "investimento":
+            raise Recusa("Só contas do tipo Investimento podem estar nos investimentos conectados.")
+        con.execute("UPDATE contas SET ja_conectada=? WHERE usuario_id=? AND id=?", (ja_conectada, usuario, id_))
     return _conta_por_id(con, usuario, id_)
 
 
@@ -367,8 +378,12 @@ def resumo(con, usuario, mes: str) -> dict:
         WHERE usuario_id=? AND situacao='realizado' AND excluido_em IS NULL AND data BETWEEN ? AND ?""",
                        (usuario, inicio.isoformat(), fim.isoformat())).fetchone()
     contas = listar_contas(con, usuario)
-    return dict(mes_) | {"saldo_total": sum(c["saldo"] for c in contas),
-                         "saldo_dia_a_dia": sum(c["saldo"] for c in contas if c["dia_a_dia"])}
+    total = sum(c["saldo"] for c in contas)
+    # Vazio quando não há investimento conectado. Só há risco de contar em dobro quando veio algo
+    investimentos = con.execute("SELECT sum(total) FROM investimentos WHERE usuario_id=? AND situacao='gravado'", (usuario,)).fetchone()[0]
+    repetido = 0 if investimentos is None else sum(c["saldo"] for c in contas if c["tipo"] == "investimento" and c["ja_conectada"] is not False)
+    return dict(mes_) | {"saldo_total": total, "saldo_dia_a_dia": sum(c["saldo"] for c in contas if c["dia_a_dia"]),
+                         "investimentos": investimentos, "repetido": repetido, "patrimonio": total + (investimentos or 0) - repetido}
 
 
 def sugerir_categoria(con, usuario, tipo, descricao) -> int | None:

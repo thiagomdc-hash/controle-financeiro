@@ -29,8 +29,8 @@ class Fontes:
         moeda = lambda bid, pct: dict(bid=bid, pctChange=pct, timestamp=segundos(2026, 12, 30, 21, 0, 2))
         historico = lambda v: [dict(bid=v, timestamp=segundos(2026, 12, 30, 21)), dict(bid="5.0", timestamp=segundos(2026, 12, 29, 21)), dict(bid="4.0", timestamp=segundos(2025, 6, 1, 21))]
         self.respostas = {
-            "json/last/": dict(USDBRL=moeda("5.7164", "0.745494"), EURBRL=moeda("6.0544", "-0.43"), BTCBRL=moeda("289553", "5.713")),
-            "daily/USD": historico("5.71"), "daily/EUR": historico("6.05"), "daily/BTC": historico("289000"),
+            "json/last/": dict(USDBRL=moeda("5.7164", "0.745494"), EURBRL=moeda("6.0544", "-0.43"), BTCUSD=moeda("50955.07", "5.958")),
+            "daily/USD": historico("5.71"), "daily/EUR": historico("6.05"), "daily/BTC-USD": historico("50900"),
             "b3.com.br": dict(TradgFlr=dict(date="2026-12-30", scty=dict(lstQtn=[
                 dict(closPric=168283.63, dtTm="10:02:01", prcFlcn=0.03), dict(closPric=168104.04, dtTm="18:20:00", prcFlcn=-0.0718)]))),
             "yahoo": dict(chart=dict(result=[dict(
@@ -65,9 +65,10 @@ def test_busca_tudo_e_guarda(tmp_path, fontes):
     assert ler(tmp_path) == {}
     indicadores.atualizar(tmp_path, fontes, AGORA)
     itens = ler(tmp_path)
-    assert set(itens) == {"dolar", "euro", "bitcoin", "ibovespa", "selic", "cdi", "poupanca", "juro_real", "ipca", "igpm", "inpc", "previsao"}
+    assert set(itens) == {"dolar", "euro", "bitcoin_usd", "ibovespa", "selic", "cdi", "poupanca", "juro_real", "ipca", "igpm", "inpc", "previsao"}
     assert itens["dolar"]["valor"] == 5.7164 and itens["dolar"]["variacao"] == pytest.approx(0.745494)
     assert itens["ibovespa"]["valor"] == 168104.04
+    assert itens["bitcoin_usd"]["valor"] == 50955.07 and itens["bitcoin_usd"]["serie"][-1][1] == 50955.07
     assert itens["selic"]["valor"] == 13.75
     assert itens["previsao"]["valor"] == 5.3818 and itens["previsao"]["ano"] == 2027
     assert not any(i["atrasado"] for i in itens.values())

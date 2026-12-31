@@ -68,11 +68,13 @@ def foto(p, nome):
         p.screenshot(path=f"{FOTOS}/{nome}.png", full_page=True)
 
 
-def incluir_conta(p, nome, valor, uso="Dia a dia"):
+def incluir_conta(p, nome, valor, uso="Dia a dia", tipo=None):
     p.goto("/#contas")
     p.get_by_role("button", name="Incluir conta").click()
     j = p.get_by_role("dialog")
     j.get_by_label("Nome").fill(nome)
+    if tipo:
+        j.get_by_label("Tipo").select_option(label=tipo)
     j.get_by_role("button", name=uso).click()
     j.get_by_label("Saldo em reais").press_sequentially(valor)
     j.get_by_role("button", name="Salvar").click()
@@ -202,6 +204,8 @@ def test_topo_congelado(pagina, tmp_path):
         for tela in ("hoje", "lancamentos", "indicadores", "ajustes"):
             p.goto(f"/#{tela}")
             expect(p.locator(f'.top a[href="#{tela}"]')).to_have_attribute("aria-current", "page")
+            if tela == "indicadores":
+                expect(p.locator(".principal, .ind")).to_have_count(12)
             p.evaluate("scrollTo(0, 0)")
             p.wait_for_timeout(80)
             antes = p.evaluate(medir)
@@ -226,7 +230,7 @@ def guardar_indicadores(pasta, buscado):
     diaria = lambda v: [[(dia - timedelta(days=n)).isoformat(), round(v * (1 + (n % 9) / 100), 4)] for n in range(360, 0, -1)]
     mensal = [[f"{2025 + (10 + n) // 12}-{(10 + n) % 12 + 1:02}-01", 4 + n / 10] for n in range(13)]
     itens = {n: dict(valor=v, variacao=d, quando=antes.astimezone(timezone.utc).isoformat(), buscado=busca, serie=diaria(v))
-             for n, v, d in (("dolar", 5.7164, 0.74), ("euro", 6.0544, -0.43), ("ibovespa", 168104.04, 0), ("bitcoin", 289553, 5.71))}
+             for n, v, d in (("dolar", 5.7164, 0.74), ("euro", 6.0544, -0.43), ("ibovespa", 168104.04, 0), ("bitcoin_usd", 50955.07, 5.96))}
     itens |= {n: dict(valor=v, quando=dia.isoformat(), buscado=busca, serie=diaria(v)) for n, v in (("selic", 13.75), ("cdi", 13.65), ("poupanca", 0.6714))}
     itens |= {n: dict(valor=5.2, no_mes=0.36, quando="2026-11-01", buscado=busca, serie=mensal) for n in ("ipca", "igpm", "inpc")}
     itens["previsao"] = dict(valor=5.38, ano=2027, quando=dia.isoformat(), buscado=busca, serie=diaria(5.38))
@@ -255,16 +259,29 @@ def test_indicadores(pagina, tmp_path):
         assert p.evaluate("[...document.querySelectorAll('.nav a')].every(a => a.scrollWidth <= a.clientWidth && a.getBoundingClientRect().right <= innerWidth)"), largura
     p.get_by_role("button", name="Bitcoin").click()
     d = p.get_by_role("dialog", name="Bitcoin")
+    expect(d).to_contain_text("US$50.955")
     expect(d).to_contain_text("em 24 h")
     expect(d.get_by_text("Hora da cotação").locator("..")).to_contain_text(f"{antes:%d/%m} às 18:00")
     expect(d.get_by_text("Última busca").locator("..")).to_contain_text(f"Hoje às {agora:%H:%M}")
     d.get_by_role("button", name="1 mês").click()
     expect(d.get_by_role("button", name="1 mês")).to_have_attribute("aria-pressed", "true")
     d.locator(".grafico").hover()
-    expect(d.locator(".datas strong")).to_contain_text("R$")
+    expect(d.locator(".datas strong")).to_contain_text("US$")
     foto(p, "indicadores-janela")
     d.get_by_role("button", name="Fechar").click()
     expect(p.get_by_role("dialog")).to_have_count(0)
+
+
+def test_indicadores_completam_sozinhos_na_primeira_busca(pagina, tmp_path):
+    p = pagina
+    guardar_indicadores(tmp_path, datetime.now(BRASILIA))
+    arquivo = tmp_path / "indicadores.json"
+    tudo = json.loads(arquivo.read_text(encoding="utf-8"))
+    arquivo.write_text(json.dumps(dict(fontes={}, itens=dict(dolar=tudo["itens"]["dolar"]))), encoding="utf-8")
+    p.goto("/#indicadores")
+    expect(p.locator(".principal, .ind")).to_have_count(1)
+    arquivo.write_text(json.dumps(tudo), encoding="utf-8")
+    expect(p.locator(".principal, .ind")).to_have_count(12, timeout=15000)
 
 
 def test_indicadores_atrasados_avisam(pagina, tmp_path):
@@ -358,3 +375,132 @@ def test_recusado_no_envio_pode_ser_corrigido(pagina):
     expect(p.get_by_text("Precisa de correção")).to_have_count(0)
     expect(p.locator(".hero")).to_have_text("R$990,00")
     assert len(itens(p)) == 1
+
+
+def test_investimentos_do_belvo(pagina):
+    p = pagina
+    p.goto("/#ajustes")
+    p.get_by_role("link", name="Abrir investimentos").click()
+    expect(p.get_by_role("heading", name="Investimentos", level=1)).to_be_visible()
+    foto(p, "belvo-1-conectar-390")
+    p.locator(".servico", has_text="Belvo").click()
+    p.get_by_role("button", name="Entrar no Belvo").click()
+    tesouro = p.get_by_label("Tesouro Direto")
+    expect(tesouro).to_be_visible(timeout=10000)
+    assert p.locator(".marcar input:checked").count() == 0
+    expect(p.get_by_role("button", name="Buscar agora")).to_be_disabled()
+    tesouro.check()
+    expect(p.get_by_text("Entra na busca diária")).to_have_count(1)
+    p.get_by_label("CDB, LCI e LCA").check()
+    expect(p.get_by_text("Entra na busca diária")).to_have_count(2)
+    foto(p, "belvo-2-escolher-390")
+    p.get_by_role("button", name="Buscar agora").click()
+    expect(p.get_by_role("heading", name="O que será gravado")).to_be_visible(timeout=10000)
+    expect(p.get_by_text("Novo no app")).to_have_count(2)
+    for largura in (1280, 390, 320):
+        p.set_viewport_size(dict(width=largura, height=844))
+        assert p.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        assert p.evaluate("[...document.querySelectorAll('.panel button, .panel .marcar, .panel a')].every(e => e.offsetHeight >= 44)")
+        foto(p, f"belvo-3-conferir-{largura}")
+    p.set_viewport_size(dict(width=390, height=844))
+    p.get_by_label("CDB, LCI e LCA").uncheck()
+    p.get_by_role("button", name="Gravar").click()
+    expect(p.get_by_text("1 investimento gravado")).to_be_visible()
+    p.goto("/#contas")
+    linha = p.get_by_role("button", name="Tesouro Direto")
+    expect(linha).to_contain_text("9.274,15")
+    expect(p.get_by_text("Não soma no saldo das contas.")).to_be_visible()
+    incluir_conta(p, "Corretora antiga", "700000", uso="Guardado", tipo="Investimento")
+    resumo = p.locator("section").filter(has=p.get_by_role("heading", name="Patrimônio total"))
+    expect(resumo.locator(".hero")).to_have_text("R$9.274,15")
+    foto(p, "belvo-4-pergunta-390")
+    p.get_by_role("button", name="Não, somar").click()
+    expect(resumo.locator(".hero")).to_have_text("R$16.274,15")
+    p.locator(".linha", has_text="Corretora antiga").click()
+    p.get_by_role("dialog").get_by_role("button", name="Sim").click()
+    p.get_by_role("button", name="Salvar").click()
+    expect(resumo.locator(".hero")).to_have_text("R$9.274,15")
+    expect(p.get_by_text("Já está nos conectados")).to_be_visible()
+    expect(resumo.get_by_text("Contas fora da soma")).to_be_visible()
+    for largura in (1280, 390):
+        p.set_viewport_size(dict(width=largura, height=844))
+        foto(p, f"belvo-4-contas-{largura}")
+    p.goto("/#hoje")
+    expect(p.get_by_text("Patrimônio total")).to_be_visible()
+    foto(p, "belvo-6-hoje-390")
+    p.goto("/#contas")
+    linha.click()
+    expect(p.get_by_role("dialog").get_by_text("Tesouro Selic 2029")).to_be_visible()
+    foto(p, "belvo-5-janela-390")
+    p.get_by_role("button", name="Tirar do app").click()
+    expect(linha).to_have_count(0)
+    p.goto("/#investimentos")
+    p.get_by_role("button", name="O que trazer").click()
+    expect(p.get_by_label("Tesouro Direto")).not_to_be_checked()
+    p.set_viewport_size(dict(width=1280, height=844))
+    foto(p, "belvo-2-escolher-1280")
+    p.get_by_role("button", name="Conexões").click()
+    p.locator(".servico", has_text="Belvo").click()
+    p.get_by_role("button", name="Desconectar").click()
+    expect(p.get_by_role("alert")).to_contain_text("Toque de novo")
+    p.get_by_role("button", name="Desconectar").click()
+    expect(p.locator(".servico", has_text="Belvo")).to_contain_text("Conectar")
+
+
+def test_belvo_e_pluggy_juntos(pagina):
+    p = pagina
+    cabe = lambda: p.evaluate("document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('.panel button, .panel .marcar')].every(e => e.offsetHeight >= 44)")
+    p.goto("/#investimentos")
+    foto(p, "con-1-inicio-390")
+    p.locator(".servico", has_text="Pluggy").click()
+    j = p.get_by_role("dialog")
+    expect(j.get_by_label("Client Secret")).to_have_attribute("type", "password")
+    expect(j.get_by_label("Client ID")).to_have_attribute("readonly", "")
+    foto(p, "con-2-pluggy-390")
+    j.get_by_role("button", name="Conectar").click()
+    p.get_by_label("CDB, LCI e LCA").check(timeout=10000)
+    p.get_by_role("button", name="Conexões").click()
+    expect(p.locator(".servico", has_text="Pluggy")).to_contain_text("Conectado")
+    p.locator(".servico", has_text="Belvo").click()
+    foto(p, "con-3-belvo-390")
+    p.get_by_role("button", name="Entrar no Belvo").click()
+    expect(p.get_by_text("De onde trazer?")).to_be_visible(timeout=10000)
+    expect(p.get_by_label("CDB, LCI e LCA")).to_have_count(0)
+    for largura in (1280, 390, 320):
+        p.set_viewport_size(dict(width=largura, height=844))
+        assert cabe()
+        foto(p, f"con-4-pergunta-{largura}")
+    p.set_viewport_size(dict(width=390, height=844))
+    p.get_by_role("group", name="De onde trazer Banco Exemplo").get_by_role("button", name="Belvo").click()
+    expect(p.get_by_text("Trazendo só de")).to_be_visible()
+    expect(p.get_by_label("CDB, LCI e LCA")).to_be_checked()
+    p.locator("section", has=p.get_by_role("heading", name="Banco Digital Modelo")).get_by_label("Fundos de investimento").first.check()
+    foto(p, "con-5-trazer-390")
+    p.get_by_role("button", name="Conferir").click()
+    expect(p.get_by_text("Novo no app")).to_have_count(1, timeout=10000)
+    p.get_by_role("button", name="O que trazer").click()
+    p.get_by_role("button", name="Buscar agora").click()
+    expect(p.get_by_text("Novo no app")).to_have_count(2, timeout=10000)
+    for largura in (1280, 390):
+        p.set_viewport_size(dict(width=largura, height=844))
+        assert cabe()
+        foto(p, f"con-6-conferir-{largura}")
+    p.get_by_role("button", name="Gravar").click()
+    p.goto("/#contas")
+    resumo = p.locator("section").filter(has=p.get_by_role("heading", name="Patrimônio total"))
+    expect(resumo.locator(".hero")).to_have_text("R$18.312,30")
+    p.goto("/#investimentos")
+    p.get_by_role("button", name="Conexões").click()
+    p.set_viewport_size(dict(width=1280, height=844))
+    foto(p, "con-7-conexoes-1280")
+    p.locator(".servico", has_text="Pluggy").click()
+    expect(p.get_by_text("Trocar o código secreto até")).to_be_visible()
+    foto(p, "con-8-pluggy-ligado-1280")
+    p.get_by_role("button", name="Cancelar").click()
+    p.get_by_role("button", name="Indicar outro banco repetido").click()
+    foto(p, "con-9-repetido-1280")
+    p.get_by_role("dialog").get_by_label("No Belvo").select_option(label="Corretora Exemplo")
+    p.get_by_role("dialog").get_by_label("No Pluggy").select_option(label="Banco Digital Modelo")
+    p.get_by_role("dialog").get_by_role("button", name="Salvar").click()
+    p.get_by_role("button", name="O que trazer").click()
+    expect(p.get_by_role("heading", name="Corretora Exemplo e Banco Digital Modelo")).to_be_visible()

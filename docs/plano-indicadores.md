@@ -16,7 +16,7 @@ Situação: prévia (`previa/indicadores.html`) e regras aprovadas em 30/12/2026
 ## Fontes
 | Indicador | Fonte |
 |---|---|
-| Dólar, euro, bitcoin | AwesomeAPI |
+| Dólar e euro, em reais; bitcoin, em dólares | AwesomeAPI |
 | Ibovespa | B3. O histórico vem do Yahoo Finance, que também é a reserva do valor |
 | Selic, CDI, poupança, IPCA, IGP-M, INPC | Banco Central, séries 432, 4389, 195, 433, 189 e 188 |
 | Previsão do IPCA: do ano corrente até junho, do ano seguinte a partir de julho | Banco Central, boletim Focus |

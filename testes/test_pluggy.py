@@ -1,0 +1,339 @@
+import json
+from datetime import datetime, timezone
+
+import httpx
+import pytest
+
+from app import conexao, datas, investimentos, pluggy
+from app.main import criar_app
+from testes.test_api import entrar, nova_conta
+from testes.test_belvo import A, B, Falso, buscar, config, gravados, gravar, inv, ligar as ligar_belvo, marcar, problema, situacao, somar, sql, ver  # noqa: F401
+
+P, Q, R = ("%08d-0000-4000-8000-000000000000" % n for n in (1, 2, 3))
+SEGREDO = "pluggy_sk_segredo-de-teste"
+
+
+def aplicacao(item=P, nome="CDB 100% do CDI", bruto=200.2, tipo="FIXED_INCOME", subtipo="CDB", **resto):
+    return dict(id=f"{item}{nome}", itemId=item, name=nome, type=tipo, subtype=subtipo, currencyCode="BRL", amount=bruto, balance=bruto and bruto - 1, quantity=1, value=None,
+                dueDate="2028-06-15T00:00:00.000Z", status="ACTIVE") | resto
+
+
+def banco_(nome, status="UPDATED", **resto):
+    return dict(connector=dict(id=1, name=nome), status=status, executionStatus="SUCCESS", lastUpdatedAt="2027-03-18T08:00:00.000Z") | resto
+
+
+class FalsoPluggy:
+    """O Pluggy de mentira, como na documentação dele."""
+
+    def __init__(self):
+        self.bancos = {P: banco_("Banco Novo")}
+        self.itens, self.pedidos, self.segredo, self.pagina = [aplicacao()], [], SEGREDO, 2
+        self.recusa = self.quebrar = None
+
+    def __call__(self, pedido):
+        caminho = pedido.url.path
+        self.pedidos.append((pedido.method, caminho))
+        if self.quebrar == caminho.split("/")[1]:
+            return httpx.Response(500)
+        if caminho == "/auth":
+            d = json.loads(pedido.content)
+            if self.recusa or d["clientSecret"] != self.segredo:
+                return httpx.Response(401, json=dict(codeDescription=self.recusa or "CLIENT_KEYS_UNAUTHORIZED"))
+            return httpx.Response(200, json=dict(apiKey="chave-de-duas-horas"))
+        assert pedido.headers["x-api-key"] == "chave-de-duas-horas"
+        if caminho.startswith("/items/"):
+            i = caminho.removeprefix("/items/")
+            return httpx.Response(200, json=self.bancos[i] | dict(id=i)) if i in self.bancos else httpx.Response(404, json=dict(codeDescription="ITEM_NOT_FOUND"))
+        assert caminho == "/v2/investments"
+        q = pedido.url.params
+        meus, de = [i for i in self.itens if i["itemId"] == q["itemId"]], int(q.get("after", 0))
+        proxima = f"?itemId={q['itemId']}&after={de + self.pagina}" if de + self.pagina < len(meus) else None
+        return httpx.Response(200, json=dict(results=meus[de:de + self.pagina], next=proxima))
+
+
+@pytest.fixture
+def servico():
+    return Falso()
+
+
+@pytest.fixture
+def falso(monkeypatch, servico):
+    f = FalsoPluggy()
+    monkeypatch.setattr(conexao, "http", lambda: httpx.Client(transport=httpx.MockTransport(lambda p: f(p) if p.url.host == "api.pluggy.ai" else servico(p))))
+    monkeypatch.setattr(investimentos, "iniciar", investimentos.rodar)
+    return f
+
+
+@pytest.fixture
+def app(config, falso):
+    return criar_app(config)
+
+
+@pytest.fixture
+def ana(app, monkeypatch):
+    return entrar(app, monkeypatch)
+
+
+def ligar(c, *itens, segredo=SEGREDO, cliente="cliente-de-teste"):
+    return c.post("/api/conexoes/pluggy", json=dict(client_id=cliente, segredo=segredo, itens=list(itens or [P])))
+
+
+def marcar_p(c, tipo="FIXED_INCOME_BANKING", conexao=P, sim=True):
+    return marcar(c, tipo, conexao, sim, "pluggy")
+
+
+def mesmo(c, fonte, belvo=A, pluggy=P):
+    r = c.put("/api/investimentos/mesmo-banco", json=dict(belvo=belvo, pluggy=pluggy, fonte=fonte))
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def nos_dois(ana, falso, nome="Corretora Exemplo S.A."):
+    """O mesmo banco no Belvo e no Pluggy, com o mesmo dinheiro."""
+    falso.bancos, falso.itens = {P: banco_(nome)}, [aplicacao(nome="Tesouro Selic 2029", subtipo="TREASURY", bruto=100.1)]
+    ligar_belvo(ana); marcar(ana); buscar(ana); gravar(ana)
+    assert ligar(ana).status_code == 200
+
+
+# ---------- conectar ----------
+
+def test_conectar_guarda_tudo_cifrado(ana, config, falso):
+    assert situacao(ana, "pluggy") == "conectar"
+    r = ligar(ana)
+    assert r.status_code == 200 and r.json()["conexoes"]["pluggy"]["situacao"] == "conectado"
+    assert SEGREDO not in r.text and SEGREDO not in json.dumps(ver(ana))
+    for arquivo in config.pasta.glob("app.db*"):
+        for segredo in (SEGREDO.encode(), b"chave-de-duas-horas", b"cliente-de-teste"):
+            assert segredo not in arquivo.read_bytes()
+    assert {m for m, _ in falso.pedidos if _ != "/auth"} == {"GET"}
+    assert {c.split("/")[1] for _, c in falso.pedidos} == {"auth", "items", "v2"}
+
+
+def test_codigos_errados_nao_sao_guardados(ana, config, falso):
+    r = ligar(ana, segredo="outro")
+    assert r.status_code == 422 and "Client Secret" in r.json()["erro"]
+    falso.recusa = "CLIENT_SECRET_EXPIRED"
+    assert "venceu" in ligar(ana).json()["erro"]
+    falso.recusa = None
+    assert "2º" in ligar(ana, P, Q).json()["erro"]
+    assert ligar(ana, "../auth").status_code == 422
+    falso.quebrar = "auth"
+    assert ligar(ana).status_code == 502
+    assert sql(config, "SELECT * FROM conexoes") == [] and situacao(ana, "pluggy") == "conectar"
+
+
+def test_incluir_banco_sem_colar_o_segredo_de_novo(ana, falso):
+    ligar(ana)
+    falso.bancos[Q] = banco_("Banco Dois")
+    r = ligar(ana, P, Q, segredo="").json()["conexoes"]["pluggy"]
+    assert r["itens"] == [P, Q] and r["client_id"] == "cliente-de-teste"
+    assert ligar(ana, P, segredo="", cliente="outro-cliente").status_code == 422, "outro acesso exige o segredo dele"
+
+
+def test_primeira_vez_exige_o_segredo(ana):
+    assert ligar(ana, segredo="").status_code == 422
+
+
+def test_aviso_do_prazo_de_180_dias(ana, monkeypatch):
+    agora = {"v": datetime(2027, 1, 1, 15, tzinfo=timezone.utc)}
+    monkeypatch.setattr(datas, "_agora", lambda: agora["v"])
+    monkeypatch.setattr(datas, "hoje", lambda: agora["v"].date())
+    ligar(ana)
+    ver_p = lambda: ver(ana)["conexoes"]["pluggy"]
+    assert (ver_p()["trocar_ate"], ver_p()["vencendo"]) == ("2027-06-30", False)
+    agora["v"] = datetime(2027, 6, 15, 15, tzinfo=timezone.utc)
+    ana.post("/api/conexoes/pluggy", json=dict(client_id="cliente-de-teste", segredo=SEGREDO, itens=[P]))
+    assert (ver_p()["trocar_ate"], ver_p()["vencendo"]) == ("2027-06-30", True), "colar o mesmo segredo não renova o prazo"
+
+
+# ---------- valores ----------
+
+@pytest.mark.parametrize("campos, centavos", [
+    (dict(bruto=0.1 + 0.2), 30), (dict(bruto=1.005), 101), (dict(bruto=None, balance=9.99), 999), (dict(bruto=0, balance=9.99), 999),
+    (dict(bruto=None, balance=None, quantity=3, value=10.333), 3100), (dict(bruto=None, balance=None), None), (dict(bruto=-5, balance=None), None),
+])
+def test_valor_em_centavos(campos, centavos):
+    assert [i["valor"] for i in pluggy.separar([aplicacao(**campos)])[P, "FIXED_INCOME_BANKING"]] == [centavos]
+
+
+def test_encerrados_outra_moeda_e_repetidos_nao_entram():
+    um = aplicacao()
+    assert pluggy.separar([um, um, aplicacao(nome="a", status="TOTAL_WITHDRAWAL"), aplicacao(nome="b", currencyCode="USD"), aplicacao(nome="c", bruto=0, balance=0, quantity=0)]) == {
+        (P, "FIXED_INCOME_BANKING"): [dict(nome="CDB 100% do CDI", valor=20020, vencimento="2028-06-15")]}
+
+
+@pytest.mark.parametrize("tipo, subtipo, nome, esperado", [
+    ("FIXED_INCOME", "TREASURY", "x", "TREASURY_BOND"), ("FIXED_INCOME", None, "Tesouro IPCA+", "TREASURY_BOND"), ("FIXED_INCOME", None, "LCA Banco", "FIXED_INCOME_BANKING"),
+    ("FIXED_INCOME", "CRA", "x", "FIXED_INCOME_CREDIT"), ("FIXED_INCOME", None, "x", "OUTROS"), ("EQUITY", "STOCK", "x", "VARIABLE_INCOME"), ("ETF", None, "x", "VARIABLE_INCOME"),
+    ("EQUITY", "REAL_ESTATE_FUND", "x", "VARIABLE_INCOME"), ("MUTUAL_FUND", None, "x", "INVESTMENT_FUND"), ("SECURITY", "RETIREMENT", "x", "PREVIDENCIA"), ("COE", None, "x", "COE"), ("NOVO", None, "x", "OUTROS"),
+])
+def test_tipos(tipo, subtipo, nome, esperado):
+    assert list(pluggy.separar([aplicacao(tipo=tipo, subtipo=subtipo, nome=nome)])) == [(P, esperado)]
+
+
+def test_escolher_buscar_todas_as_paginas_e_gravar(ana, config, falso):
+    falso.itens = [aplicacao(nome=f"CDB {n}", bruto=1.11) for n in range(7)] + [aplicacao(nome="Segredinho", tipo="EQUITY", subtipo="STOCK")]
+    ligar(ana)
+    assert [o["escolhida"] for o in ver(ana)["opcoes"]] == [False, False] and sql(config, "SELECT * FROM investimentos") == []
+    marcar_p(ana)
+    c = buscar(ana)["conferir"]
+    assert [(i["servico"], i["instituicao"], i["total"], len(i["itens"])) for i in c] == [("pluggy", "Banco Novo", 777, 7)]
+    gravar(ana)
+    assert somar(ana) == (777, 0, 777)
+
+
+def test_nome_do_banco_quando_o_conector_e_generico(ana, falso):
+    falso.bancos[P] = banco_("MeuPluggy")
+    falso.itens = [aplicacao(institution=dict(name="BANCO REAL S.A.", number="1"))]
+    ligar(ana)
+    assert ver(ana)["opcoes"][0]["instituicao"] == "BANCO REAL S.A."
+
+
+# ---------- quando algo falha ----------
+
+@pytest.mark.parametrize("mudanca, esperado", [
+    (dict(status="LOGIN_ERROR"), "instituicao"), (dict(status="OUTDATED"), "instituicao"), (dict(status="UPDATING"), None),
+    (dict(executionStatus="PARTIAL_SUCCESS", statusDetail=dict(investments=dict(isUpdated=False))), "instituicao"),
+])
+def test_banco_com_problema_nao_zera(ana, falso, mudanca, esperado):
+    ligar(ana); marcar_p(ana); buscar(ana); gravar(ana)
+    falso.bancos[P] |= mudanca
+    falso.itens = []
+    d = buscar(ana)
+    assert d["conferir"] == [] and problema(d, "pluggy") == esperado and gravados(ana)[0]["total"] == 20020
+
+
+def test_banco_atualizando_e_tentado_de_novo_no_mesmo_dia(ana, config, falso, monkeypatch):
+    agora = {"v": datetime(2027, 3, 18, 10, tzinfo=timezone.utc)}
+    monkeypatch.setattr(datas, "_agora", lambda: agora["v"])
+    ligar(ana); marcar_p(ana)
+    agora["v"] = datetime(2027, 3, 19, 10, tzinfo=timezone.utc)
+    falso.bancos[P]["status"] = "UPDATING"
+    investimentos.diaria(config)
+    assert ver(ana)["conferir"] == []
+    falso.bancos[P]["status"], agora["v"] = "UPDATED", datetime(2027, 3, 19, 11, 1, tzinfo=timezone.utc)
+    investimentos.diaria(config)
+    assert len(ver(ana)["conferir"]) == 1
+
+
+def test_busca_incompleta_nao_muda_nada(ana, falso):
+    ligar(ana); marcar_p(ana); buscar(ana); gravar(ana)
+    falso.itens, falso.quebrar = [aplicacao(bruto=5)], "v2"
+    d = buscar(ana)
+    assert problema(d, "pluggy") == "falha" and d["conferir"] == [] and situacao(ana, "pluggy") == "conectado"
+
+
+def test_segredo_vencido_pede_outro_e_guarda_as_escolhas(ana, falso):
+    ligar(ana); marcar_p(ana); buscar(ana); gravar(ana)
+    falso.recusa = "CLIENT_SECRET_EXPIRED"
+    assert buscar(ana)["conexoes"]["pluggy"]["situacao"] == "entrar" and gravados(ana)
+    assert ver(ana)["conexoes"]["pluggy"]["itens"] == [P], "só o segredo precisa ser colado de novo"
+    falso.recusa, falso.segredo = None, "novo"
+    assert ligar(ana, segredo="").status_code == 422
+    assert ligar(ana, segredo="novo").status_code == 200 and ver(ana)["opcoes"][0]["escolhida"]
+
+
+def test_um_servico_fora_do_ar_nao_atrapalha_o_outro(ana, falso):
+    ligar_belvo(ana); marcar(ana); ligar(ana); marcar_p(ana)
+    falso.quebrar = "auth"
+    d = buscar(ana)
+    assert [i["servico"] for i in d["conferir"]] == ["belvo"] and problema(d) is None and problema(d, "pluggy") == "falha"
+
+
+def test_banco_conectado_de_novo_com_outro_codigo_herda_tudo(ana, falso):
+    ligar(ana); marcar_p(ana); buscar(ana); gravar(ana)
+    falso.bancos, falso.itens = {Q: banco_("Banco Novo")}, [aplicacao(Q, bruto=300)]
+    ligar(ana, Q)
+    d = ver(ana)
+    assert [(o["conexao"], o["escolhida"]) for o in d["opcoes"]] == [(Q, True)] and [(i["antes"], i["total"]) for i in d["conferir"]] == [(20020, 30000)]
+    gravar(ana)
+    assert somar(ana) == (30000, 0, 30000), "o mesmo dinheiro não aparece duas vezes"
+
+
+def test_desconectar_um_mantem_o_outro(ana, config, falso):
+    ligar_belvo(ana); marcar(ana); ligar(ana); marcar_p(ana); buscar(ana); gravar(ana)
+    assert ana.delete("/api/conexoes/pluggy").status_code == 200
+    assert situacao(ana) == "conectado" and situacao(ana, "pluggy") == "conectar" and len(gravados(ana)) == 2
+    assert sql(config, "SELECT servico FROM conexoes") == [("belvo",)] and {o["servico"] for o in ver(ana)["opcoes"]} == {"belvo"}
+    assert ana.delete("/api/conexoes/outro").status_code == 422
+
+
+# ---------- o mesmo banco nos dois ----------
+
+@pytest.mark.parametrize("um, outro, igual", [
+    ("Itaú - Pessoa Física", "ITAU UNIBANCO S.A.", True), ("Banco C6\xa0- Pessoa Física", "C6 Bank", True), ("Mercado Pago", "Mercado Pago", True), ("BTG Investimentos - Pessoa Fisica", "BTG Pactual", True),
+    ("Mercado Pago", "Mercado Bitcoin", False), ("Itaú", "Inter", False), ("Banco", "Banco Inter", False), ("Banco do Brasil", "Banco Bradesco", False),
+])
+def test_reconhecer_o_mesmo_banco(um, outro, igual):
+    assert bool(investimentos.casar({("belvo", "b"): um, ("pluggy", "p"): outro}, {})) is igual
+
+
+def test_nome_exato_ganha_do_parecido():
+    nomes = {("belvo", "b1"): "Banco Exemplo", ("belvo", "b2"): "Corretora Exemplo", ("pluggy", "p1"): "Banco Exemplo"}
+    assert investimentos.casar(nomes, {}) == [("b1", "p1")]
+
+
+def test_banco_repetido_so_entra_depois_da_resposta(ana, falso):
+    nos_dois(ana, falso)
+    d = ver(ana)
+    assert d["pares"] == [dict(belvo=A, pluggy=P, fonte=None)]
+    assert ana.put("/api/investimentos/opcoes", json=dict(servico="pluggy", conexao=P, tipo="TREASURY_BOND", escolhida=True)).status_code == 409
+    assert somar(ana) == (10010, 0, 10010)
+    mesmo(ana, "belvo")
+    assert ana.put("/api/investimentos/opcoes", json=dict(servico="pluggy", conexao=P, tipo="TREASURY_BOND", escolhida=True)).status_code == 409
+    assert somar(ana) == (10010, 0, 10010)
+
+
+def test_trocar_a_fonte_nunca_soma_as_duas(ana, falso):
+    nos_dois(ana, falso)
+    d = mesmo(ana, "pluggy")
+    assert gravados(ana) == [] and [(o["servico"], o["escolhida"]) for o in d["opcoes"]] == [("belvo", False), ("pluggy", True)], "a escolha passa para o outro"
+    assert [i["servico"] for i in ver(ana)["conferir"]] == ["pluggy"]
+    gravar(ana)
+    assert somar(ana) == (10010, 0, 10010)
+    mesmo(ana, "belvo"); gravar(ana)
+    assert somar(ana) == (10010, 0, 10010) and gravados(ana)[0]["servico"] == "belvo"
+
+
+def test_bancos_diferentes_somam(ana, falso):
+    nos_dois(ana, falso)
+    assert mesmo(ana, "nenhum")["pares"] == []
+    marcar_p(ana, "TREASURY_BOND"); buscar(ana); gravar(ana)
+    assert somar(ana) == (20020, 0, 20020)
+
+
+def test_indicar_o_mesmo_banco_a_mao(ana, falso):
+    nos_dois(ana, falso, "Nome Irreconhecível")
+    assert ver(ana)["pares"] == []
+    marcar_p(ana, "TREASURY_BOND"); buscar(ana); gravar(ana)
+    assert somar(ana)[0] == 20020
+    assert mesmo(ana, "belvo")["pares"] == [dict(belvo=A, pluggy=P, fonte="belvo")]
+    assert somar(ana) == (10010, 0, 10010)
+
+
+def test_valor_de_servico_desconectado_ainda_evita_contar_em_dobro(ana, falso):
+    nos_dois(ana, falso)
+    ana.delete("/api/conexoes/belvo")
+    assert len(ver(ana)["pares"]) == 1 and gravados(ana)
+    mesmo(ana, "pluggy"); gravar(ana)
+    assert somar(ana) == (10010, 0, 10010)
+
+
+def test_uma_pessoa_nao_alcanca_a_outra(app, ana, falso, monkeypatch):
+    nos_dois(ana, falso)
+    bia = entrar(app, monkeypatch, sub="2", email="bia@exemplo.com", name="Bia")
+    assert ver(bia)["conexoes"]["pluggy"] == dict(situacao="conectar", buscando=False, buscado=None, problema=None, client_id="", itens=[], trocar_ate=None, vencendo=False)
+    assert bia.put("/api/investimentos/mesmo-banco", json=dict(belvo=A, pluggy=P, fonte="pluggy")).status_code == 404
+    bia.delete("/api/conexoes/pluggy")
+    assert situacao(ana, "pluggy") == "conectado" and len(gravados(ana)) == 1
+
+
+def test_registro_nao_leva_segredo_nem_valor(ana, falso, caplog):
+    falso.itens = [aplicacao(nome="Produto secreto", bruto=98765.43)]
+    ligar(ana); marcar_p(ana); buscar(ana)
+    falso.quebrar = "v2"
+    buscar(ana)
+    for segredo in ("Produto secreto", "98765", SEGREDO, "chave-de-duas-horas", P):
+        assert segredo not in "\n".join(r.getMessage() for r in caplog.records if not r.name.startswith("httpx") or r.levelno >= 30)
+    import logging
+    assert logging.getLogger("httpx").getEffectiveLevel() >= logging.WARNING

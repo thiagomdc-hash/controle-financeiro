@@ -15,6 +15,7 @@ class Config:
     pasta: Path
     simulado: bool = False
     indicadores: bool = True
+    chave: str = ""
 
     @property
     def banco(self) -> Path:
@@ -40,9 +41,12 @@ class Config:
         url = amb["APP_URL"].strip().rstrip("/")
         if not local and not url.startswith("https://"):
             raise ValueError("APP_URL precisa começar com https://")
+        chave = amb.get("INVESTIMENTOS_CHAVE", "").strip()
+        if chave and len(chave) < 32:
+            raise ValueError("INVESTIMENTOS_CHAVE precisa ter pelo menos 32 caracteres.")
         return cls(
             nome=amb.get("APP_NOME", "").strip() or "FinUp", url=url,
             google_id=amb.get("GOOGLE_CLIENT_ID", "").strip(), google_segredo=amb.get("GOOGLE_CLIENT_SECRET", "").strip(),
             emails=frozenset(e.strip().lower() for e in amb["EMAILS_PERMITIDOS"].split(",") if e.strip()),
             pasta=Path(amb.get("DADOS") or "dados"), simulado=simulado,
-            indicadores=amb.get("INDICADORES") != "0")
+            indicadores=amb.get("INDICADORES") != "0", chave=chave)
