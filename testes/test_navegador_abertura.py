@@ -191,3 +191,24 @@ def test_editar_nome_agencia_e_numero(pagina):
     expect(linha).to_contain_text("Dinheiro em espécie")
     p.get_by_role("button", name="Editar: Azul da casa").click()
     expect(j.get_by_label("Agência")).to_be_hidden()
+
+
+def test_parte_sem_registro_aparece_como_zero(pagina):
+    p = pagina
+    historia(p, Banco_Azul=(500000, None), Banco_Verde=(None, 300000))
+    p.set_viewport_size(dict(width=1280, height=844))
+    p.goto("/#contas")
+    numeros = lambda nome: p.locator(".mc").filter(has_text=nome).locator(".n").all_inner_texts()
+    expect(p.locator(".mc").first).to_be_visible()
+    assert numeros("Banco Azul") == ["5.000,00", "0,00", "5.000,00"]
+    assert numeros("Banco Verde") == ["0,00", "3.000,00", "3.000,00"]
+    corrigir, entra = (p.get_by_role(tipo, name=nome).bounding_box() for tipo, nome in (("button", "Corrigir este mês"), ("link", "O que entra em Hoje")))
+    assert entra["y"] >= corrigir["y"] + corrigir["height"]  # um embaixo do outro, sem grudar
+    foto(p, "contas-zero-1280")
+    p.get_by_role("button", name="Mês a mês").click()
+    if not p.locator(".abertos").count():
+        p.locator("button.lc").first.click()
+    expect(p.locator(".abertos .lc").first).to_be_visible()
+    assert "" not in p.locator("main .lc .n").all_inner_texts()
+    cabe(p)
+    foto(p, "contas-zero-tabela-1280")

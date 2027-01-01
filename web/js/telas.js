@@ -231,7 +231,7 @@ export function foraDoHistorico(acoes) {
   const outras = contasAtivas().filter((c) => !c.banco);
   return [outras.length > 0 && [h("header", {}, h("h3", {}, "Outras contas")), listaDeContas(outras, acoes)], investimentosGravados(), perguntasDeContaRepetida(),
     (estado.contas.length > 0 || estado.resumo.investimentos !== null) && somaDeAgora("Saldo de agora"),
-    h("a", { class: "link", href: "#do-historico", "data-foco": "do-historico" }, "O que entra em Hoje")];
+    h("p", {}, h("a", { class: "link", href: "#do-historico", "data-foco": "do-historico" }, "O que entra em Hoje"))];
 }
 
 /** Sem histórico, só a lista de contas. */

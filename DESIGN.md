@@ -190,6 +190,8 @@ Branco sobre o painel, reto, sem borda nem sombra. Margem interna de 12 px, 8 px
 
 - Os resultados aparecem só quando a pessoa digita, no próprio fluxo da janela, sem caixa nem rolagem. No máximo 5.
 - Linha de 44 px com fio de 1 px: ícone de 24 px, nome em 600 e código em cinza à direita.
+- Titular: a mesma lista, com o marcador no lugar do ícone. Abre ao entrar no campo, porque são poucas pessoas.
+- Nunca usar a lista pronta do navegador (`datalist`): ela não aceita este visual.
 
 ### Janela
 

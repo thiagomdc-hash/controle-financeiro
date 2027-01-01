@@ -2,6 +2,7 @@
 
 Fonte: pacote público logos-bancos-br (MIT), que junta a lista do Banco Central e os ícones que os bancos publicam no Open Finance.
 Os ícones são marcas dos bancos e servem só para identificar cada um. O app guarda uma cópia: o navegador nunca fala com a fonte.
+Quem não é banco (previdência, corretora, seguradora, cripto) vem em outras.zip, com o ícone que cada um publica na loja de aplicativos. Esse arquivo não se atualiza sozinho.
 """
 import base64
 import binascii
@@ -27,11 +28,6 @@ DO_APP = Path(__file__).parent / ARQUIVO
 SEMANA, TENTAR_DE_NOVO = timedelta(days=7), timedelta(hours=6)
 PACOTE_MAXIMO, ICONE_MAXIMO, BANCOS_MINIMO = 20_000_000, 300_000, 300
 PNG = b"\x89PNG\r\n\x1a\n"
-# instituições que a pessoa pode ter e que não estão na lista do Banco Central
-OUTRAS = [dict(id=i, codigo="", nome=n, oficial=o, popular=True, icone=False) for i, n, o in (
-    ("rico", "Rico", "Corretora do grupo XP"), ("clear", "Clear", "Corretora do grupo XP"),
-    ("brasilprev", "BrasilPrev", "Previdência do Banco do Brasil"), ("binance", "Binance", "Corretora de criptomoedas"))]
-
 _lista: dict[str, dict] = {}
 _icones: dict[str, bytes] = {}
 _nomes: dict[str, str] = {}
@@ -44,13 +40,16 @@ def _ler(arquivo: Path) -> tuple[dict, dict]:
         return lista, {i: z.read(f"{i}.png") for i, b in lista.items() if b["icone"]}
 
 
+OUTRAS, ICONES_DE_OUTRAS = _ler(Path(__file__).parent / "outras.zip")
+
+
 def _usar(lista: dict, icones: dict) -> None:
     global _lista, _icones, _nomes
-    todas = lista | {b["id"]: b for b in OUTRAS}
+    todas = lista | OUTRAS
     nomes = {}
     for b in sorted(todas.values(), key=lambda b: not b["popular"]):
         nomes.setdefault(normalizar(b["nome"]), b["id"])
-    _lista, _icones, _nomes = todas, icones, nomes
+    _lista, _icones, _nomes = todas, icones | ICONES_DE_OUTRAS, nomes
 
 
 def carregar(pasta: Path | None) -> None:
@@ -158,9 +157,9 @@ def atualizar(pasta: Path, pedir=_pedir) -> None:
         return
     _tentativa = agora
     versao, lista, icones = baixar(pedir)
-    antigas = {i: b for i, b in _lista.items() if i not in {o["id"] for o in OUTRAS}}
+    antigas = {i: b for i, b in _lista.items() if i not in OUTRAS}
     lista = antigas | {i: b | dict(icone=b["icone"] or i in _icones) for i, b in lista.items()}  # banco ou ícone que sumiu da fonte continua nas contas de quem usa
-    icones = _icones | icones
+    icones = {i: x for i, x in _icones.items() if i not in OUTRAS} | icones
     _guardar(destino, versao, lista, icones)
     _usar(lista, icones)
 

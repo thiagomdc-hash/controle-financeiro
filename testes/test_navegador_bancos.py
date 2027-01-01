@@ -49,7 +49,7 @@ def test_busca_so_mostra_o_que_a_pessoa_digita(cadastro):
     p.get_by_role("button", name="Incluir conta").click()
     j = p.get_by_role("dialog")
     expect(banco(j)).to_be_focused()
-    achados = j.locator(".achados")
+    achados = j.locator("#achados")
     banco(j).click()
     expect(achados).to_be_hidden()  # a lista não abre sozinha nem mostra os bancos que a pessoa já tem
     banco(j).fill("itau")
@@ -82,7 +82,7 @@ def test_duas_contas_no_mesmo_banco(cadastro):
     expect(j.get_by_role("alert").last).to_have_text("Escolha o banco ou dê um nome para a conta.")
     for dono, apelido in (("Ana", ""), ("Bruno", "")):
         banco(j).fill("nubank")
-        j.locator(".achados button").first.click()
+        j.locator("#achados button").first.click()
         j.get_by_label("Titular").fill(dono)
         j.get_by_role("button", name="Salvar").click()
         expect(j).to_have_count(0)

@@ -4,6 +4,7 @@ import hashlib
 import io
 import json
 import tarfile
+import zipfile
 
 import pytest
 
@@ -30,10 +31,24 @@ def lista_do_app():
 def test_a_lista_ja_vem_com_o_app():
     l = {b["id"]: b for b in bancos.listar()}
     assert len(l) > 400 and l[ITAU] | dict(nome="Itaú", codigo="341", popular=True, icone=True) == l[ITAU]
-    assert l["brasilprev"]["nome"] == "BrasilPrev" and not l["brasilprev"]["icone"]
-    assert bancos.icone(ITAU).startswith(b"\x89PNG") and bancos.icone("brasilprev") is None and bancos.icone("../app") is None
+    assert l["brasilprev"]["nome"] == "BrasilPrev" and l["brasilprev"]["icone"]
+    assert bancos.icone(ITAU).startswith(b"\x89PNG") and bancos.icone("brasilprev").startswith(b"\x89PNG") and bancos.icone("../app") is None
     assert bancos.nome(ITAU) == "Itaú" and bancos.nome("Banco da Vila") == "Banco da Vila"
     assert bancos.achar(" itau ") == ITAU and bancos.achar("Banco  da Vila") == "Banco da Vila" and bancos.achar(" ") == ""
+
+
+def test_quem_nao_e_banco_tambem_tem_icone(tmp_path):
+    """Previdência, corretora, seguradora e cripto não estão na fonte dos bancos: vêm em outro arquivo, que a atualização semanal não mexe."""
+    nomes = ["BrasilPrev", "Clear", "Rico", "Binance", "Avenue", "Icatu", "Nomad", "Wise", "Porto"]
+    ids = [bancos.achar(n) for n in nomes]
+    pedir, _ = pacote(MUITOS)
+    for _ in range(2):
+        l = {b["id"]: b for b in bancos.listar()}
+        assert [l[i]["nome"] for i in ids] == nomes
+        assert all(l[i]["icone"] and bancos.icone(i).startswith(b"\x89PNG") and len(bancos.icone(i)) < bancos.ICONE_MAXIMO for i in ids)
+        bancos.atualizar(tmp_path, pedir)
+    with zipfile.ZipFile(tmp_path / bancos.ARQUIVO) as z:
+        assert "brasilprev.png" not in z.namelist()
 
 
 def pacote(itens, estragar=False, host="registry.npmjs.org"):
@@ -218,4 +233,4 @@ def test_rotas(ana_web, bia_web, app):  # noqa: F811
     assert fora.get("/api/bancos").status_code == 401
     r = fora.get(f"/bancos/{ITAU}.png")
     assert (r.status_code, r.headers["content-type"]) == (200, "image/png") and "max-age" in r.headers["cache-control"]
-    assert fora.get("/bancos/brasilprev.png").status_code == 404
+    assert fora.get("/bancos/nao-existe.png").status_code == 404

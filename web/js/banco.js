@@ -90,6 +90,45 @@ function marcadorDe(dono, acoes) {
   return { caixa, ler: () => (quem() ? { ...acoes.sugeridas, [quem()]: daPessoa() } : {}) }; // grava também as sugestões que já estão à vista, para a cor de ninguém mudar depois
 }
 
+// ---------- listas que abrem embaixo do campo ----------
+
+/** Setas e Esc. `aoSair` é o Esc no próprio campo. */
+function teclas(el, caixa, fechar, aoSair = fechar) {
+  el.addEventListener("keydown", (e) => {
+    if (caixa.hidden) return;
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); aoSair(); }
+    if (e.key === "ArrowDown") { e.preventDefault(); caixa.querySelector("button").focus(); }
+  });
+  caixa.addEventListener("keydown", (e) => {
+    const todos = [...caixa.querySelectorAll("button")], k = todos.indexOf(document.activeElement);
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); el.focus(); fechar(); }
+    if (e.key === "ArrowDown") { e.preventDefault(); todos[k + 1]?.focus(); }
+    if (e.key === "ArrowUp") { e.preventDefault(); (todos[k - 1] ?? el).focus(); }
+  });
+}
+let apertado = false;
+for (const [evento, sim] of [["pointerdown", true], ["pointerup", false], ["pointercancel", false]]) addEventListener(evento, () => { apertado = sim; }, true);
+
+/** O titular: quem já tem conta aparece embaixo, com o marcador. Um nome novo também vale. */
+function campoTitular(valor, acoes) {
+  const dono = h("input", { role: "combobox", "aria-expanded": "false", "aria-controls": "pessoas", autocomplete: "off", maxlength: 60, placeholder: "De quem é a conta", value: valor });
+  const caixa = h("div", { class: "achados pessoas", id: "pessoas", hidden: true });
+  const fechar = () => { caixa.hidden = true; dono.setAttribute("aria-expanded", "false"); };
+  const escolher = (t) => { dono.value = t; dono.dispatchEvent(new Event("input")); dono.focus(); fechar(); };
+  function listar(todas) {
+    const s = limpo(dono.value), l = acoes.titulares.filter((t) => limpo(t) !== s && (todas || limpo(t).split(" ").some((x) => x.startsWith(s)) || limpo(t).startsWith(s))).slice(0, 5);
+    if (!l.length) return fechar();
+    caixa.replaceChildren(h("ul", { "aria-label": "Pessoas que já têm conta" }, l.map((t) => h("li", {}, h("button", { type: "button", onmousedown: (e) => e.preventDefault(), onclick: () => escolher(t) }, selo(acoes.marcas?.[t]), h("b", {}, t))))));
+    caixa.hidden = false; dono.setAttribute("aria-expanded", "true");
+  }
+  dono.addEventListener("focus", () => listar(true));
+  dono.addEventListener("input", () => listar(false));
+  teclas(dono, caixa, fechar);
+  // com o botão apertado, espera soltar: fechar antes tiraria do lugar o que a pessoa está clicando
+  const bloco = h("div", { onfocusout: (e) => { if (bloco.contains(e.relatedTarget)) return; if (apertado) addEventListener("pointerup", () => setTimeout(() => { if (!bloco.contains(document.activeElement)) fechar(); }), { once: true }); else fechar(); } }, campo("Titular", dono), caixa);
+  return { dono, bloco };
+}
+
 // ---------- os campos da janela ----------
 
 /** `i`: a conta, ou null para uma nova. `acoes`: titulares e, quando a tela os conhece, marcadores e imagens enviadas. */
@@ -99,7 +138,7 @@ export function camposDaConta(i, acoes) {
   let banco = bancoDe(i), imagem = null, carteira = false, mexeu = false;
   const curto = { autocomplete: "off", maxlength: 20 };
   const nome = h("input", { autocomplete: "off", maxlength: 60, value: banco ? apelidoDe(i) : i.nome }), rotulo = h("span");
-  const dono = h("input", { autocomplete: "off", maxlength: 60, placeholder: "De quem é a conta", list: "titulares", value: quemE(i) });
+  const { dono, bloco: titular } = campoTitular(quemE(i), acoes);
   const agencia = h("input", { ...curto, value: i.agencia }), numero = h("input", { ...curto, value: i.numero });
   const na = h("input", { type: "checkbox", "aria-label": "Não se aplica (N/A)", checked: semDadosDe(i), onchange: () => travar() });
   const busca = h("input", { role: "combobox", "aria-expanded": "false", "aria-controls": "achados", autocomplete: "off", maxlength: 60, placeholder: "Digite o nome ou o código", value: banco && nomeDoBanco(banco) });
@@ -147,18 +186,8 @@ export function camposDaConta(i, acoes) {
   }
   const pelaBusca = () => { const s = junto(busca.value); if (s !== (banco && nomeDoBanco(banco))) definir(s && (lista.find((b) => limpo(b.nome) === limpo(s) && b.popular) ?? lista.find((b) => limpo(b.nome) === limpo(s)))?.id || s); else fechar(); };
   busca.addEventListener("input", listar);
-  busca.addEventListener("keydown", (e) => {
-    if (achados.hidden) return;
-    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); busca.value = banco && nomeDoBanco(banco); fechar(); }
-    if (e.key === "ArrowDown") { e.preventDefault(); achados.querySelector("button").focus(); }
-    if (e.key === "Enter") { e.preventDefault(); achados.querySelector("button").click(); }
-  });
-  achados.addEventListener("keydown", (e) => {
-    const todos = [...achados.querySelectorAll("button")], k = todos.indexOf(document.activeElement);
-    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); busca.focus(); fechar(); }
-    if (e.key === "ArrowDown") { e.preventDefault(); todos[k + 1]?.focus(); }
-    if (e.key === "ArrowUp") { e.preventDefault(); (todos[k - 1] ?? busca).focus(); }
-  });
+  busca.addEventListener("keydown", (e) => { if (e.key === "Enter" && !achados.hidden) { e.preventDefault(); achados.querySelector("button").click(); } });
+  teclas(busca, achados, fechar, () => { busca.value = banco && nomeDoBanco(banco); fechar(); });
   const bloco = h("div", { onfocusout: (e) => { if (!bloco.contains(e.relatedTarget)) pelaBusca(); } }, h("div", { class: "qual" }, icone, campo("Banco", busca)), achados);
   nome.addEventListener("input", () => { mexeu = true; pintar(); }); dono.addEventListener("input", pintar);
   const marcador = acoes.marcas && marcadorDe(dono, acoes);
@@ -172,8 +201,8 @@ export function camposDaConta(i, acoes) {
     pintar();
   });
   return {
-    campos: [bloco, envio, i.banco && h("p", { class: "apoio" }, `Na planilha: ${i.banco}. Trocar o banco ou o nome não muda os saldos.`), campo("Titular", dono),
-      h("datalist", { id: "titulares" }, acoes.titulares.map((t) => h("option", { value: t }))), marcador?.caixa, campo(rotulo, nome), resumo, doBanco],
+    campos: [bloco, envio, i.banco && h("p", { class: "apoio" }, `Na planilha: ${i.banco}. Trocar o banco ou o nome não muda os saldos.`), titular,
+      marcador?.caixa, campo(rotulo, nome), resumo, doBanco],
     focar: () => (nova ? busca : nome).focus(), chama,
     carteira(sim) { carteira = sim; semCarteira.forEach((e) => { e.hidden = sim; }); pintar(); },
     ler() {

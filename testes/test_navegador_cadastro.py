@@ -32,7 +32,7 @@ def test_lista_o_que_veio_do_historico(cadastro):
     expect(conta(p, "Azul | Ana")).to_contain_text("R$\u00a052.000,00")
     expect(conta(p, "Azul | Ana").locator(".tit")).to_contain_text("Ana")  # sugestão tirada do nome
     expect(conta(p, "Cinza")).to_contain_text("Titular a preencher")
-    expect(conta(p, "Cinza")).to_contain_text("Sem registro")
+    expect(conta(p, "Cinza")).to_contain_text("R$\u00a00,00")
     expect(p.locator(".pergunta")).to_have_count(1)  # Roxo parou só neste mês: ainda é cedo para perguntar
     expect(p.locator(".pergunta")).to_contain_text("Cinza: sem saldo desde setembro de 2026")
     p.get_by_role("group", name="Titular").get_by_role("button", name="Bruno").click()
@@ -50,7 +50,9 @@ def test_edita_para_e_reativa_com_data(cadastro):
     j = p.get_by_role("dialog", name="Editar conta")
     expect(j.get_by_label("Inativa desde")).to_have_value("2026-09-01")
     j.get_by_label("Nome").fill("Cinza antiga")
-    assert j.locator("datalist option").evaluate_all("os => os.map(o => o.value)") == ["Ana", "Bruno"]
+    assert j.locator("datalist").count() == 0  # a lista do navegador não segue o visual do app
+    j.get_by_label("Titular").focus()
+    expect(j.locator("#pessoas b")).to_have_text(["Ana", "Bruno"])
     j.get_by_label("Titular").fill("Ana")
     j.get_by_label("Agência").fill("0001")
     j.get_by_label("Número da conta").fill("77-1")
@@ -178,7 +180,8 @@ def test_marcador_tambem_na_janela_aberta_por_contas(cadastro):
     j = p.get_by_role("dialog")
     expect(j.get_by_label("Letras do marcador")).to_have_value("B")
     expect(j.get_by_role("button", name="Verde")).to_have_attribute("aria-pressed", "true")
-    assert j.locator("datalist option").count() == 2
+    j.get_by_label("Titular").focus()
+    expect(j.locator("#pessoas b")).to_have_text(["Ana"])  # o titular atual não se repete
     j.get_by_role("button", name="Lilás").click()
     j.get_by_role("button", name="Salvar").click()
     expect(j).to_have_count(0)
@@ -199,3 +202,41 @@ def test_marcador_em_conta_do_app(cadastro):
     j.get_by_role("button", name="Salvar").click()
     expect(j).to_have_count(0)
     expect(conta(p, "Bolso").locator(".selo")).to_have_class("selo cor-agua mini")
+
+
+def test_lista_de_titulares_no_visual_do_app(cadastro):
+    p = cadastro
+    p.get_by_role("button", name="Incluir conta").click()
+    j = p.get_by_role("dialog")
+    dono, pessoas = j.get_by_label("Titular"), j.locator("#pessoas")
+    expect(pessoas).to_be_hidden()
+    dono.click()
+    expect(pessoas.locator("b")).to_have_text(["Ana", "Bruno"])
+    expect(pessoas.locator(".selo")).to_have_count(2)
+    assert all(a >= 44 for a in pessoas.locator("button").evaluate_all("bs => bs.map(b => b.offsetHeight)"))
+    for largura in (320, 390, 1280):
+        p.set_viewport_size(dict(width=largura, height=844))
+        cabe(p)
+        foto(p, f"titulares-{largura}")
+    dono.press_sequentially("br")
+    expect(pessoas.locator("b")).to_have_text(["Bruno"])
+    pessoas.get_by_role("button", name="Bruno").click()
+    expect(dono).to_have_value("Bruno")
+    expect(pessoas).to_be_hidden()  # o nome já está completo: não há o que sugerir
+    expect(j.get_by_role("heading", name="Marcador de Bruno")).to_be_visible()
+    dono.fill("Zeca")
+    expect(pessoas).to_be_hidden()  # nome novo também vale
+    dono.fill("")
+    dono.press("ArrowDown")
+    p.keyboard.press("Enter")
+    expect(dono).to_have_value("Ana")
+    expect(dono).to_be_focused()
+    expect(pessoas).to_be_hidden()
+    dono.fill("")
+    p.keyboard.press("Escape")  # fecha só a lista
+    expect(pessoas).to_be_hidden()
+    expect(j).to_be_visible()
+    dono.fill("b")
+    expect(pessoas).to_be_visible()
+    j.get_by_role("button", name="Cancelar").click()  # o primeiro clique fora já vale, mesmo com a lista aberta
+    expect(j).to_have_count(0)

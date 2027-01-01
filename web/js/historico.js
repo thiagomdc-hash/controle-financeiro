@@ -88,7 +88,8 @@ function mudanca(m) {
 
 // ---------- peças ----------
 
-const num = (c) => (c === null ? "" : brl(c).replace("R$\u00a0", ""));
+/** Nas listas, parte sem registro aparece como 0,00. */
+const num = (c) => brl(c ?? 0).replace("R$\u00a0", "");
 const linha = (rotulo, valor, apoio) => h("div", {}, h("dt", {}, rotulo), h("dd", {}, valor, apoio && h("small", { class: "qd" }, apoio)));
 const botao = (texto, foco, onclick, extra = {}) => h("button", { class: "btn", "data-foco": foco, onclick, ...extra }, texto);
 const principal = (texto, foco, onclick, parado) => botao(texto, foco, onclick, { class: "btn primary", disabled: parado });
@@ -487,7 +488,7 @@ function umMes(m) {
       m === aberto && h("div", { class: "compras" }, h("dl", { class: "stats" }, lista.map((b) => linha(apelido(b), brl(doBanco(b, m)))), mudou !== null && linha("Desde o mês anterior", mais(mudou))), acaoDoMes(m)));
   }
   const total = (x) => DUAS.map((p) => somar(escolhidos().map((b) => saldoDe(b, p, x))) ?? 0);
-  const celulas = (c, escreve = num) => [...c, somar(c)].map((x) => h("span", { class: "n" }, x === null ? "" : escreve(x)));
+  const celulas = (c, escreve = num) => [...c, somar(c)].map((x) => h("span", { class: "n" }, escreve(x)));
   const t = total(m);
   return h("li", { class: "abre" },
     h("button", { class: "lc fecho", "aria-label": `${titulo}, ${origem(m).texto}. Conta corrente ${brl(t[0])}, investimentos ${brl(t[1])}, total ${brl(saldo)}`, ...abre }, h("span", {}, h("b", {}, titulo), h("small", {}, origem(m).texto)), celulas(t)),

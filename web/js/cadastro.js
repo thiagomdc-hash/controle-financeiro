@@ -40,7 +40,7 @@ export function cadastro(itens, acoes) {
     h("span", { class: "tit" }, quemE(i) ? [selo(marcas[quemE(i)], "mini"), quemE(i)] : falta("Titular a preencher")),
     h("span", { class: `sit${ativa(i) ? "" : " parou"}` }, textoDaSituacao(i), h("small", {}, `${i.banco ? "No histórico" : "No app"} desde ${nomeDoMes(i.inicio.slice(0, 7)).slice(0, 3)}/${i.inicio.slice(0, 4)}`)),
     h("ul", { class: "tipos" }, i.tem.length ? i.tem.map((t) => h("li", {}, h("span", {}, nomeDoTipo(t.tipo)), h("span", { class: t.saldo < 0 && "bad" }, brl(t.saldo)))) : h("li", {}, falta("Sem saldo"))),
-    h("span", { class: "n tot" }, i.saldo === null ? "Sem registro" : brl(i.saldo)),
+    h("span", { class: "n tot" }, brl(i.saldo ?? 0)),
     i.tem.length > 0 && ativa(i) ? h("button", { class: "link tra", "data-foco": `transferir-${encodeURIComponent(i.banco ?? i.id)}`, "aria-label": `Transferir: ${i.nome}`, onclick: () => acoes.transferir(i) }, "Transferir") : h("span", { class: "tra" }),
     h("button", { class: "link edi", "data-foco": `ficha-${encodeURIComponent(i.banco ?? i.id)}`, "aria-label": `Editar: ${i.nome}`, onclick: () => janelaFicha(i, acoes) }, "Editar"));
   return [

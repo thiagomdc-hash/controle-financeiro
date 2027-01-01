@@ -8,7 +8,7 @@ Situação: simulação aprovada e publicada em 31/12/2026. Em 01/01/2027, o sal
 - **O saldo é sempre o da abertura do mês:** no começo do dia 1º, igual ao do fim do mês anterior. Vale para a planilha e para o que se digita. O que foi gravado antes como fechamento andou um mês (fim de dezembro virou abertura de janeiro), sem mudar valores.
 - Um saldo por pessoa, banco, parte e mês. As partes são **conta corrente** e **investimentos**; a soma das duas é o patrimônio. Sempre em centavos.
 - **É separado das contas do app.** Não entra no saldo nem no patrimônio da tela Contas, e não cria lançamentos.
-- **Campo vazio é "sem registro", não zero.** Ele não entra na soma, e a tela avisa quando falta um banco.
+- **Campo vazio é "sem registro", não zero.** Ele não entra na soma, e a tela avisa quando falta um banco. Nas listas e na tabela, ele aparece como 0,00 (pedido de 01/01/2027); só o campo de digitar fica vazio.
 - **Planilha:** colunas Data, Banco, Conta corrente e Investimentos, com uma linha por banco em cada mês. A data diz o mês, seja qual for o dia.
 - Antes de gravar, a pessoa confere os totais e vê o que ficou de fora. Linha repetida não soma duas vezes.
 - O mesmo banco escrito com outro acento ou maiúscula é um só, com o nome mais usado. Sigla de até três letras fica em maiúsculas.

@@ -63,7 +63,7 @@ def test_incluir_com_os_tres_tipos_e_transferir(cadastro):
     p.get_by_role("button", name="Incluir conta").click()
     j = p.get_by_role("dialog")
     banco(j).fill("nubank")
-    j.locator(".achados button").first.click()
+    j.locator("#achados button").first.click()
     j.get_by_label("Titular").fill("Ana")
     expect(j.get_by_label("Saldo: Poupança")).to_be_hidden()
     j.get_by_label("Saldo: Conta corrente").press_sequentially("200000")
