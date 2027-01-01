@@ -2,7 +2,7 @@
 
 Situação: aprovado em 30/12/2026, com as regras ajustadas. As respostas abaixo foram incorporadas.
 
-- **Nome:** FinUp, trocável por uma variável de ambiente.
+- **Nome:** FinUP, trocável por uma variável de ambiente.
 - **Servidor:** já existe, com Portainer, domínio e Caddy. O app usa o Caddy que já roda.
 - **Sem internet:** precisa gravar lançamentos.
 - **Pasta:** repositório próprio, separado dos apps de trabalho.

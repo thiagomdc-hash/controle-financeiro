@@ -45,7 +45,7 @@ Só para "Ações e fundos imobiliários". A prévia aprovada é `previa/detalhe
 - Tudo isso fica cifrado com `INVESTIMENTOS_CHAVE`, que fica no Portainer e não no banco nem nas cópias. As chaves de acesso, de 10 minutos no Belvo e 2 horas no Pluggy, nunca são gravadas.
 - O app só lê conexões, investimentos e as compras e vendas deles. Nada de lançamentos da conta ou documentos.
 - Nenhum valor, nome de produto ou autorização vai para o registro do servidor.
-- O filtro vale para o FinUp. O Belvo e o Pluggy continuam com tudo o que foi autorizado no banco.
+- O filtro vale para o FinUP. O Belvo e o Pluggy continuam com tudo o que foi autorizado no banco.
 
 ## Como conecta
 **Belvo:** identifica programas por uma ficha pública. O próprio app publica a dele em `/entrar/belvo/cliente.json`, por isso precisa estar no ar com HTTPS e acessível pela internet.

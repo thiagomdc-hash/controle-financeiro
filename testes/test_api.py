@@ -216,3 +216,9 @@ def test_indicadores_so_com_login(app, config, monkeypatch):
     r = entrar(app, monkeypatch).get("/api/indicadores")
     assert r.status_code == 200 and r.json()["itens"]["dolar"]["quando"] == "2027-03-18T21:00:00+00:00"
     assert r.json()["itens"]["dolar"]["serie"] == [["2027-03-17", 5.6], ["2027-03-18", 5.71]]
+
+
+def test_nome_padrao_do_app(tmp_path):
+    amb = dict(APP_URL="http://localhost:8000", LOGIN_SIMULADO="1", EMAILS_PERMITIDOS="ana@exemplo.com", DADOS=str(tmp_path))
+    assert Config.do_ambiente(amb).nome == "FinUP"
+    assert Config.do_ambiente(amb | {"APP_NOME": "Outro"}).nome == "Outro"

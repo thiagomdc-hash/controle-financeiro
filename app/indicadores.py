@@ -21,7 +21,7 @@ ATRASO = {True: timedelta(minutes=45), False: timedelta(days=2)}
 
 
 def _pedir(url: str):
-    r = httpx.get(url, timeout=10, headers={"User-Agent": "FinUp/1.0"})
+    r = httpx.get(url, timeout=10, headers={"User-Agent": "FinUP/1.0"})
     r.raise_for_status()
     return r.json()
 

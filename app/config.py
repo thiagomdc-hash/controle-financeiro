@@ -45,7 +45,7 @@ class Config:
         if chave and len(chave) < 32:
             raise ValueError("INVESTIMENTOS_CHAVE precisa ter pelo menos 32 caracteres.")
         return cls(
-            nome=amb.get("APP_NOME", "").strip() or "FinUp", url=url,
+            nome=amb.get("APP_NOME", "").strip() or "FinUP", url=url,
             google_id=amb.get("GOOGLE_CLIENT_ID", "").strip(), google_segredo=amb.get("GOOGLE_CLIENT_SECRET", "").strip(),
             emails=frozenset(e.strip().lower() for e in amb["EMAILS_PERMITIDOS"].split(",") if e.strip()),
             pasta=Path(amb.get("DADOS") or "dados"), simulado=simulado,
