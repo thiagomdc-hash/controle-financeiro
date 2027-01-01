@@ -53,6 +53,8 @@ class DadosConta(BaseModel):
     dia_a_dia: StrictBool
     saldo_inicial: StrictInt
     data_inicial: str
+    agencia: str | None = Field(None, max_length=100)
+    numero: str | None = Field(None, max_length=100)
 
 
 class Ajuste(BaseModel):
@@ -100,6 +102,23 @@ class SaldoDoMes(BaseModel):
     banco: str = Field(min_length=1, max_length=historico.NOME_MAXIMO)
     parte: Literal["corrente", "investimento"]
     saldo: Annotated[StrictInt, Field(gt=-historico.VALOR_MAXIMO, lt=historico.VALOR_MAXIMO)] | None
+
+
+class BancoDoHistorico(BaseModel):
+    banco: str = Field(min_length=1, max_length=historico.NOME_MAXIMO)
+    usar: bool
+    conta_id: Id | None
+
+
+class BancosDoHistorico(BaseModel):
+    bancos: list[BancoDoHistorico] = Field(min_length=1, max_length=200)
+
+
+class DadosDoBanco(BaseModel):
+    banco: str = Field(min_length=1, max_length=historico.NOME_MAXIMO)
+    nome: str = Field(max_length=200)
+    agencia: str = Field(max_length=60)
+    numero: str = Field(max_length=60)
 
 
 class SaldosDoMes(BaseModel):
@@ -293,7 +312,7 @@ def criar_app(config: Config) -> FastAPI:
                     categorias=regras.listar_categorias(con, u["id"]), cores=regras.CORES, resumo=regras.resumo(con, u["id"], hoje[:7]),
                     previstos=regras.listar_lancamentos(con, u["id"], situacao="previsto", limite=6),
                     ultimos=regras.listar_lancamentos(con, u["id"], situacao="realizado", limite=6)["itens"],
-                    investimentos=investimentos.gravados(con, u["id"]),
+                    investimentos=investimentos.gravados(con, u["id"]), abertura=historico.para_hoje(con, u["id"]),
                     ultima_copia=copia.stem.removeprefix("diaria-") if copia else None)
 
     @app.get("/api/lancamentos")
@@ -400,6 +419,19 @@ def criar_app(config: Config) -> FastAPI:
     def gravar_saldos_do_mes(con: Con, u: Usuario, mes: str, d: SaldosDoMes):
         historico.gravar_mes(con, u["id"], mes, [(s.banco, s.parte, s.saldo) for s in d.saldos])
         return historico.ver(con, u["id"])
+
+    @app.put("/api/historico/banco")
+    def editar_banco_do_historico(con: Con, u: Usuario, d: DadosDoBanco):
+        historico.editar_banco(con, u["id"], d.banco, d.model_dump())
+        return historico.ver(con, u["id"])
+
+    @app.get("/api/historico/contas")
+    def ver_bancos_do_historico(con: Con, u: Usuario):
+        return historico.opcoes(con, u["id"])
+
+    @app.put("/api/historico/contas")
+    def usar_bancos_do_historico(con: Con, u: Usuario, d: BancosDoHistorico):
+        historico.ligar(con, u["id"], [b.model_dump() for b in d.bancos])
 
     @app.delete("/api/historico")
     def apagar_historico(con: Con, u: Usuario):

@@ -47,7 +47,7 @@ def pagina(chrome, servidor):
     p.on("pageerror", lambda e: p.erros.append(str(e)))
     p.on("console", lambda m: p.erros.append(m.text) if "Content Security Policy" in m.text else None)
     p.goto("/")
-    p.get_by_role("link", name="Entrar com Google").click()
+    p.get_by_role("link", name="Fazer login com o Google").click()
     expect(p.get_by_role("heading", name="Hoje", level=1)).to_be_visible()
     p.evaluate("navigator.serviceWorker.ready.then(() => 1)")
     yield p
@@ -59,6 +59,23 @@ def foto(p, nome):
     if FOTOS:
         p.wait_for_timeout(100)
         p.screenshot(path=f"{FOTOS}/{nome}.png", full_page=True)
+
+@pytest.mark.parametrize("largura,altura", [(320, 568), (390, 844), (844, 390), (1280, 800)])
+def test_tela_de_entrada(chrome, servidor, largura, altura):
+    c = chrome.new_context(base_url=servidor, viewport=dict(width=largura, height=altura), locale="pt-BR")
+    p = c.new_page()
+    p.goto("/?erro=tente-de-novo" if altura < 600 else "/")
+    botao = p.get_by_role("link", name="Fazer login com o Google")
+    expect(botao).to_be_visible()
+    expect(p.get_by_text("Entre com sua conta Google")).to_be_visible()
+    assert p.evaluate("document.querySelector('.google img').decode().then(() => 1)") == 1
+    assert p.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    lados = p.evaluate("[...document.querySelectorAll('.entrada > :not(.versao)')].map((e) => Math.round(e.getBoundingClientRect().left))")
+    assert len(set(lados)) == 1   # símbolo, nome, texto e botão no mesmo alinhamento
+    caixa = botao.bounding_box()
+    assert caixa["height"] >= 44 and caixa["y"] + caixa["height"] <= max(altura, p.evaluate("document.documentElement.scrollHeight"))
+    foto(p, f"entrada-{largura}")
+    c.close()
 
 
 def incluir_conta(p, nome, valor, uso="Dia a dia", tipo=None):
@@ -148,7 +165,7 @@ def test_telas_nos_dois_tamanhos(pagina):
     lancar(p, "9900", "Academia", data=p.evaluate("new Date(Date.now() + 3 * 864e5).toISOString().slice(0, 10)"))
     for largura, altura in ((390, 844), (820, 900), (1280, 800)):
         p.set_viewport_size(dict(width=largura, height=altura))
-        for tela in ("hoje", "lancamentos", "contas", "historico", "planos", "relatorios", "indicadores", "ajustes"):
+        for tela in ("hoje", "lancamentos", "contas", "historico", "do-historico", "planos", "relatorios", "indicadores", "ajustes"):
             p.goto(f"/#{tela}")
             p.wait_for_timeout(120)
             foto(p, f"{tela}-{largura}")

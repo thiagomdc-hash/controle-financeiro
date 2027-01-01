@@ -1,4 +1,5 @@
 """Regras do dinheiro. Toda função recebe o usuário e só enxerga o que é dele."""
+import re
 import sqlite3
 import uuid
 from datetime import date, timedelta
@@ -56,8 +57,16 @@ def _buscar(con, tabela: str, usuario: int, id_, nome: str) -> sqlite3.Row:
 
 # ---------- contas ----------
 
-_SALDO = """c.saldo_inicial + coalesce((SELECT sum(l.valor) FROM lancamentos l
-  WHERE l.usuario_id=c.usuario_id AND l.conta_id=c.id AND l.situacao='realizado' AND l.excluido_em IS NULL), 0)"""
+def _contas(con, usuario, filtro="", *valores) -> list[dict]:
+    """Conta ligada a um banco do histórico parte da última abertura do mês que já chegou. As outras, do saldo inicial."""
+    return [_conta_publica(c) for c in con.execute(f"""
+        SELECT c.*, a.saldo AS abertura_saldo, coalesce(a.saldo, c.saldo_inicial) + coalesce((SELECT sum(l.valor) FROM lancamentos l
+            WHERE l.usuario_id=c.usuario_id AND l.conta_id=c.id AND l.situacao='realizado' AND l.excluido_em IS NULL
+            AND l.data >= coalesce(c.abertura_mes || '-01', '')), 0) AS saldo
+        FROM (SELECT *, (SELECT max(mes) FROM saldos_mensais s WHERE s.usuario_id=contas.usuario_id AND s.banco=contas.banco AND s.parte='corrente'
+                AND s.origem<>'estimado' AND s.mes<=? AND s.mes || '-01'>=contas.data_inicial) AS abertura_mes FROM contas) c
+        LEFT JOIN saldos_mensais a ON a.usuario_id=c.usuario_id AND a.banco=c.banco AND a.parte='corrente' AND a.mes=c.abertura_mes
+        WHERE c.usuario_id=? {filtro} ORDER BY c.dia_a_dia DESC, c.id""", (datas.hoje().isoformat()[:7], usuario, *valores))]
 
 
 def _conta_ativa(con, usuario, id_) -> sqlite3.Row:
@@ -68,20 +77,18 @@ def _conta_ativa(con, usuario, id_) -> sqlite3.Row:
 
 
 def _conta_por_id(con, usuario, id_) -> dict:
-    linha = con.execute(f"SELECT c.*, {_SALDO} AS saldo FROM contas c WHERE c.usuario_id=? AND c.id=?", (usuario, id_)).fetchone()
-    return _conta_publica(linha)
+    return _contas(con, usuario, "AND c.id=?", id_)[0]
 
 
 def _conta_publica(c) -> dict:
-    return {k: c[k] for k in ("id", "nome", "tipo", "saldo_inicial", "data_inicial", "saldo")} | {
+    return {k: c[k] for k in ("id", "nome", "tipo", "saldo_inicial", "data_inicial", "saldo", "agencia", "numero")} | {
         "dia_a_dia": bool(c["dia_a_dia"]), "arquivada": bool(c["arquivada_em"]),
-        "ja_conectada": None if c["ja_conectada"] is None else bool(c["ja_conectada"])}
+        "ja_conectada": None if c["ja_conectada"] is None else bool(c["ja_conectada"]), "banco": c["banco"],
+        "abertura": c["abertura_mes"] and dict(mes=c["abertura_mes"], saldo=c["abertura_saldo"])}
 
 
 def listar_contas(con, usuario, arquivadas=False) -> list[dict]:
-    filtro = "" if arquivadas else "AND c.arquivada_em IS NULL"
-    return [_conta_publica(c) for c in con.execute(
-        f"SELECT c.*, {_SALDO} AS saldo FROM contas c WHERE c.usuario_id=? {filtro} ORDER BY c.dia_a_dia DESC, c.id", (usuario,))]
+    return _contas(con, usuario, "" if arquivadas else "AND c.arquivada_em IS NULL")
 
 
 def _validar_conta(con, usuario, d, id_=None) -> tuple:
@@ -95,10 +102,27 @@ def _validar_conta(con, usuario, d, id_=None) -> tuple:
     return nome, d["tipo"], int(d["dia_a_dia"]), _centavos(d["saldo_inicial"]), inicio
 
 
+def numero_no_banco(texto: str) -> str:
+    texto = " ".join(texto.split())
+    if not re.fullmatch(r"(?=.*[0-9])[0-9xXpP./ -]{1,20}|", texto):
+        raise Recusa("Use só números, ponto, traço e o dígito X na agência e na conta, com até 20 caracteres.")
+    return texto
+
+
+def _dados_do_banco(con, usuario, id_, d) -> None:
+    """Agência e número são opcionais. Campo que não veio fica como estava; carteira não tem nenhum dos dois."""
+    for campo in ("agencia", "numero"):
+        texto = "" if d["tipo"] == "carteira" else d.get(campo)
+        if texto is None:
+            continue
+        con.execute(f"UPDATE contas SET {campo}=? WHERE usuario_id=? AND id=?", (numero_no_banco(texto), usuario, id_))
+
+
 def criar_conta(con, usuario, d) -> dict:
     with gravar(con):
         id_ = con.execute("INSERT INTO contas (nome,tipo,dia_a_dia,saldo_inicial,data_inicial,usuario_id) VALUES (?,?,?,?,?,?)",
                           (*_validar_conta(con, usuario, d), usuario)).lastrowid
+        _dados_do_banco(con, usuario, id_, d)
     return _conta_por_id(con, usuario, id_)
 
 
@@ -110,6 +134,7 @@ def editar_conta(con, usuario, id_, d) -> dict:
             raise Recusa("Há lançamentos antes dessa data. Escolha uma data anterior a eles.")
         con.execute("UPDATE contas SET nome=?,tipo=?,dia_a_dia=?,saldo_inicial=?,data_inicial=? WHERE usuario_id=? AND id=?",
                     (*campos, usuario, id_))
+        _dados_do_banco(con, usuario, id_, d)
         con.execute("UPDATE contas SET ja_conectada=NULL WHERE usuario_id=? AND id=? AND tipo<>'investimento'", (usuario, id_))
     return _conta_por_id(con, usuario, id_)
 

@@ -34,3 +34,18 @@ Arquivo `.xlsx` de até 5 MB e 20 mil linhas. Ele é lido na memória e não fic
 
 ## Fora desta versão
 Preencher o mês sozinho com o saldo do Belvo ou do Pluggy.
+
+## O histórico em Hoje e Contas
+Programado em 01/01/2027, para a pessoa testar antes de publicar.
+- A pessoa escolhe quais contas correntes do histórico entram em Hoje. Cada banco vira uma conta nova ou se junta a uma que já existe, nunca sem ela escolher. Investimentos não entram.
+- **Saldo da conta ligada:** a última abertura informada que já chegou, mais os lançamentos realizados do dia 1º daquele mês em diante. Estimativa não serve. Sem abertura nova, a conta segue pelos lançamentos.
+- Abertura anterior ao começo da conta no app não conta: vale o saldo inicial.
+- Quando a abertura não bate com os lançamentos do mês anterior, Hoje mostra a diferença. Nada é lançado sozinho.
+- Desmarcar um banco só o tira de Hoje: a conta fica em Guardado, com os lançamentos.
+- Apagar o histórico não muda o saldo das contas: a diferença passa para o saldo inicial.
+- **Contas e histórico ficam numa página só**, escolha da pessoa em 01/01/2027: os meses no alto e, ao tocar num mês, o saldo de cada conta na abertura dele. Tocar numa conta mostra só ela no gráfico. Sem histórico, Contas é só a lista.
+- A lista mostra a abertura do mês. Quando o saldo da conta já mudou com os lançamentos, aparece também o de agora. Conta que não está no histórico fica em Outras contas, com o saldo de agora.
+- Mês a mês mostra cada mês numa linha, só no computador.
+- Banco do histórico que não é conta do app, como uma corretora, também tem nome, agência e número. Isso não cria conta nem muda soma. Se depois ele virar conta, os dados vão junto.
+- Hoje também mostra o patrimônio da última abertura, com conta corrente e investimentos.
+- Cada conta pode ter outro nome, sem perder a ligação com o banco do histórico, e agência e número, opcionais. Os dois somem quando a pessoa esconde os valores.

@@ -8,7 +8,7 @@ export const faixa = (titulo, resumo, ...resto) => h("div", { class: "band" }, h
 export const coluna = (titulo, acao, ...resto) => h("section", {}, h("header", {}, h("h3", {}, titulo), acao), resto);
 const link = (texto, foco, onclick, extra = {}) => h("button", { class: "link", "data-foco": foco, onclick, ...extra }, texto);
 export const vazio = (texto) => h("p", { class: "vazio" }, texto);
-const linhaDeResumo = (rotulo, c) => h("div", {}, h("dt", {}, rotulo), h("dd", { class: c < 0 && "bad" }, brl(c)));
+const linhaDeResumo = (rotulo, c, apoio) => h("div", {}, h("dt", {}, rotulo, apoio && h("small", {}, apoio)), h("dd", { class: c < 0 && "bad" }, brl(c)));
 const nomeDo = (l) => l.descricao || (l.tipo === "transferencia" ? `${l.valor < 0 ? l.conta : l.outra_conta} para ${l.valor < 0 ? l.outra_conta : l.conta}` : l.categoria || NOMES_DE_TIPO[l.tipo]);
 const etiqueta = (l) => l.categoria && h("span", { class: "tag", vars: { "--c": l.cor } }, l.categoria);
 
@@ -57,8 +57,9 @@ export function hoje() {
     faixa(dia, atrasados ? plural(atrasados, "previsto atrasado", "previstos atrasados") : ""),
     h("div", { class: "cols" },
       coluna("Saldo do dia a dia", null, c.length
-        ? [numeroGrande(estado.resumo.saldo_dia_a_dia), h("dl", { class: "stats" }, c.filter((x) => x.dia_a_dia).map((x) => linhaDeResumo(x.nome, x.saldo)))]
-        : [vazio("Nenhuma conta ainda. Inclua a primeira para começar."), link("Incluir conta", "nova-conta", () => janelaConta())]),
+        ? [numeroGrande(estado.resumo.saldo_dia_a_dia), daAbertura(), patrimonioDaAbertura(), estado.abertura.patrimonio && h("header", {}, h("h3", {}, "Contas do dia a dia")),
+          h("dl", { class: "stats" }, c.filter((x) => x.dia_a_dia).map((x) => linhaDeResumo(x.nome, x.saldo, x.abertura && `Abertura de ${nomeDoMes(x.abertura.mes)}: ${brl(x.abertura.saldo)}`)))]
+        : [vazio("Nenhuma conta ainda. Inclua a primeira para começar."), daAbertura(), link("Incluir conta", "nova-conta", () => janelaConta()), patrimonioDaAbertura()]),
       h("section", {},
         listaPendentes(),
         estado.previstos.itens.length > 0 && [h("header", {}, h("h3", {}, "A confirmar")), h("ol", { class: "steps" }, estado.previstos.itens.map(passo)),
@@ -68,6 +69,27 @@ export function hoje() {
       coluna(`Resumo de ${nomeDoMes(estado.hoje.slice(0, 7))}`, null, h("dl", { class: "stats" },
         linhaDeResumo("Entradas", estado.resumo.entradas), linhaDeResumo("Gastos", estado.resumo.gastos), linhaDeResumo("Saldo de todas as contas", estado.resumo.saldo_total), linhasDoPatrimonio()))),
   ];
+}
+
+/** De onde vem o saldo: a abertura do mês mais o que foi lançado. Sem conta ligada, convida a escolher. */
+function daAbertura() {
+  const { dia, diferencas, a_escolher } = estado.abertura, aviso = (...texto) => h("div", { class: "notice", vars: { "--c": "var(--partial)" } }, texto);
+  if (a_escolher) return [aviso(`O histórico tem a abertura do mês em ${plural(a_escolher, "conta corrente", "contas correntes")}. Ela ainda não entra neste saldo.`), h("a", { class: "btn primary", href: "#do-historico", "data-foco": "do-historico" }, "Escolher o que entra em Hoje")];
+  if (!dia) return null;
+  const mes = nomeDoMes(dia.mes), dia1 = `01/${dia.mes.slice(5)}/${dia.mes.slice(0, 4)}`;
+  return [
+    h("dl", { class: "stats" }, linhaDeResumo(`Abertura de ${mes}`, dia.partida, dia.faltam ? "Em parte calculada pelos lançamentos" : `Saldo em ${dia1}`),
+      linhaDeResumo("Entradas", dia.entradas), linhaDeResumo("Gastos", -dia.gastos), dia.outros !== 0 && linhaDeResumo("Transferências e ajustes", dia.outros)),
+    dia.faltam > 0 && aviso(`Falta informar a abertura de ${mes} em ${plural(dia.faltam, "conta", "contas")}. Até lá, o app segue pelos lançamentos. `, h("a", { class: "link", href: "#historico", "data-foco": "informar-abertura" }, "Informar no histórico")),
+    diferencas.map((d) => aviso(`${d.conta}: pelos lançamentos, haveria ${brl(d.esperado)} em ${dia1}. A abertura informada é ${brl(d.abertura)}. ${d.diferenca < 0 ? `Faltou lançar ${brl(-d.diferenca)} em gastos.` : `Sobraram ${brl(d.diferenca)} sem lançamento de entrada.`}`)),
+  ];
+}
+
+function patrimonioDaAbertura() {
+  const p = estado.abertura.patrimonio;
+  return p && [h("header", {}, h("h3", {}, "Patrimônio na abertura"), h("a", { class: "link", href: "#historico", "data-foco": "ver-historico" }, `Ver desde ${p.desde.slice(0, 4)}`)),
+    h("dl", { class: "stats" }, linhaDeResumo("Conta corrente", p.corrente), linhaDeResumo("Investimentos", p.investimento),
+      linhaDeResumo("Total", p.corrente + p.investimento, `Abertura de ${nomeDoMes(p.mes)} de ${p.mes.slice(0, 4)}${p.faltam ? `. ${p.faltam > 1 ? `Faltam ${p.faltam} bancos` : "Falta 1 banco"}` : ""}`))];
 }
 
 /** Só aparece quando há investimentos conectados. */
@@ -165,22 +187,48 @@ function mostrarLista(corpo) {
 
 // ---------- contas ----------
 
+/** "Ag. 0001, conta 12345-6", ou vazio quando a pessoa não informou. */
+export function dadosDoBanco({ agencia, numero }) {
+  const texto = [agencia && `Ag. ${agencia}`, numero && `conta ${numero}`].filter(Boolean).join(", ");
+  return texto && (valoresEscondidos() ? "Ag. e conta ••••" : maiuscula(texto));
+}
+
+function listaDeContas(l) {
+  const tipo = Object.fromEntries(TIPOS_DE_CONTA);
+  return h("ul", { class: "linhas" }, l.map((c) => h("li", { class: "conta" }, h("button", { class: "linha", "data-foco": `conta${c.id}`, onclick: () => janelaConta(c) },
+    h("b", {}, c.nome), h("span", { class: c.saldo < 0 ? "valor bad" : "valor" }, brl(c.saldo)), h("small", {}, h("span", {}, tipo[c.tipo]), dadosDoBanco(c) && h("span", {}, dadosDoBanco(c)), c.ja_conectada && h("span", {}, "Já está nos conectados"))),
+  h("div", { class: "acoes-conta" }, link("Editar", `editar${c.id}`, () => janelaConta(c), { "aria-label": `Editar: ${c.nome}` }),
+    link("Ajustar saldo", `ajuste${c.id}`, () => janelaAjuste(c), { "aria-label": `Ajustar saldo: ${c.nome}` })))));
+}
+
+/** Os totais de agora e as contas arquivadas. */
+function somaDeAgora(semConexao) {
+  const r = estado.resumo, arquivadas = estado.contas.filter((c) => c.arquivada);
+  return [h("header", {}, h("h3", {}, r.investimentos === null ? semConexao : "Patrimônio total")), r.investimentos !== null && numeroGrande(r.patrimonio, true),
+    h("dl", { class: "stats" }, linhaDeResumo("Dia a dia", r.saldo_dia_a_dia), linhaDeResumo("Guardado", r.saldo_total - r.saldo_dia_a_dia), linhaDeResumo("Saldo de todas as contas", r.saldo_total), linhasDoPatrimonio(false)),
+    arquivadas.length > 0 && [h("header", {}, h("h3", {}, "Arquivadas")), h("ul", { class: "linhas" }, arquivadas.map((c) => h("li", {}, h("div", { class: "linha" }, h("b", {}, c.nome)),
+      link("Reativar", `reativar${c.id}`, () => mudar(() => api("POST", `contas/${c.id}/reativar`), `${c.nome}: reativada`), { "aria-label": `Reativar: ${c.nome}` }))))]];
+}
+
+/** Na página com histórico: o que não vem dele. Só aparece quando há conta no app. */
+export function foraDoHistorico() {
+  const outras = contasAtivas().filter((c) => !c.banco);
+  return [outras.length > 0 && [h("header", {}, h("h3", {}, "Outras contas")), listaDeContas(outras)], investimentosGravados(), perguntasDeContaRepetida(),
+    (estado.contas.length > 0 || estado.resumo.investimentos !== null) && somaDeAgora("Saldo de agora"),
+    h("a", { class: "link", href: "#do-historico", "data-foco": "do-historico" }, "O que entra em Hoje")];
+}
+
+/** Sem histórico, só a lista de contas. */
 export function contas() {
   if (estado.semRede) return [faixa("Contas", "Sem conexão"), h("div", { class: "largo" }, avisoSemRede())];
-  const tipo = Object.fromEntries(TIPOS_DE_CONTA), ativas = contasAtivas(), arquivadas = estado.contas.filter((c) => c.arquivada);
-  const uma = (c) => h("li", {}, h("button", { class: "linha", "data-foco": `conta${c.id}`, onclick: () => janelaConta(c) },
-    h("b", {}, c.nome), h("span", { class: c.saldo < 0 ? "valor bad" : "valor" }, brl(c.saldo)), h("small", {}, tipo[c.tipo], c.ja_conectada && h("span", {}, "Já está nos conectados"))),
-  link("Ajustar saldo", `ajuste${c.id}`, () => janelaAjuste(c), { "aria-label": `Ajustar saldo: ${c.nome}` }));
-  const lista = (dia, texto) => { const l = ativas.filter((c) => c.dia_a_dia === dia); return l.length ? h("ul", { class: "linhas" }, l.map(uma)) : vazio(texto); };
+  const ativas = contasAtivas();
+  const lista = (dia, texto) => { const l = ativas.filter((c) => c.dia_a_dia === dia); return l.length ? listaDeContas(l) : vazio(texto); };
   return [
-    faixa("Contas", plural(ativas.length, "conta", "contas"), h("div", { class: "options" }, h("a", { class: "link", href: "#historico", "data-foco": "historico" }, "Histórico de saldos"), link("Incluir conta", "nova-conta", () => janelaConta()))),
+    faixa("Contas", plural(ativas.length, "conta", "contas"), h("div", { class: "options" }, h("a", { class: "link", href: "#historico", "data-foco": "historico" }, "Trazer histórico"), link("Incluir conta", "nova-conta", () => janelaConta()))),
     h("div", { class: "cols" },
       coluna("Dia a dia", null, lista(true, "Nenhuma conta do dia a dia. Inclua a do banco ou a carteira.")),
       coluna("Guardado", null, lista(false, "Nenhuma conta aqui. Poupança e investimentos ficam nesta coluna."), investimentosGravados(), perguntasDeContaRepetida()),
-      coluna(estado.resumo.investimentos === null ? "Resumo" : "Patrimônio total", null, estado.resumo.investimentos !== null && numeroGrande(estado.resumo.patrimonio, true),
-        h("dl", { class: "stats" }, linhaDeResumo("Dia a dia", estado.resumo.saldo_dia_a_dia), linhaDeResumo("Guardado", estado.resumo.saldo_total - estado.resumo.saldo_dia_a_dia), linhaDeResumo("Saldo de todas as contas", estado.resumo.saldo_total), linhasDoPatrimonio(false)),
-        arquivadas.length > 0 && [h("header", {}, h("h3", {}, "Arquivadas")), h("ul", { class: "linhas" }, arquivadas.map((c) => h("li", {}, h("div", { class: "linha" }, h("b", {}, c.nome)),
-          link("Reativar", `reativar${c.id}`, () => mudar(() => api("POST", `contas/${c.id}/reativar`), `${c.nome}: reativada`), { "aria-label": `Reativar: ${c.nome}` }))))])),
+      h("section", {}, somaDeAgora("Resumo"))),
   ];
 }
 

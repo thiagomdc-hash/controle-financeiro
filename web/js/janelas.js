@@ -1,6 +1,6 @@
 // Janelas de incluir e editar.
 import { contasAtivas, descartar, estado, mudar, salvarNovo } from "./estado.js";
-import { $, api, avisar, brl, centavos, ddmm, h, partes } from "./util.js";
+import { $, api, avisar, brl, centavos, ddmm, h, nomeDoMes, partes } from "./util.js";
 
 let focoAoVoltar = null;
 /** Depois de redesenhar, devolve o foco a quem abriu a janela. */
@@ -199,19 +199,25 @@ export function janelaConta(c) {
   const uso = opcoes("Uso", [[true, "Dia a dia"], [false, "Guardado"]], c?.dia_a_dia ?? true);
   const tipo = escolha(TIPOS_DE_CONTA.map(([id, n]) => ({ id, nome: n })), c?.tipo);
   tipo.addEventListener("change", () => uso.children[["poupanca", "investimento"].includes(tipo.value) ? 1 : 0].click());
+  const agencia = h("input", { autocomplete: "off", maxlength: 20, placeholder: "Ex.: 0001", value: c?.agencia ?? "" }), numero = h("input", { autocomplete: "off", maxlength: 20, placeholder: "Ex.: 12345-6", value: c?.numero ?? "" });
+  const doBanco = h("div", { class: "par" }, campo("Agência (opcional)", agencia), campo("Número da conta (opcional)", numero));
+  const semBanco = () => { doBanco.hidden = tipo.value === "carteira"; };
+  tipo.addEventListener("change", semBanco);
+  semBanco();
   const conectada = c?.tipo === "investimento" && estado.investimentos.length > 0 && opcoes("Já aparece nos investimentos conectados?", [[true, "Sim"], [false, "Não"]], c.ja_conectada);
   const saldo = campoSaldo(c?.saldo_inicial ?? 0), data = h("input", { type: "date", max: estado.hoje, min: "2000-01-01", value: c?.data_inicial ?? estado.hoje });
   janela({
     titulo: c ? "Editar conta" : "Incluir conta",
     campos: [
-      campo("Nome", nome), campo("Tipo", tipo), grupo("Uso", uso),
+      campo("Nome", nome), campo("Tipo", tipo), doBanco, grupo("Uso", uso),
       conectada && grupo("Já aparece nos investimentos conectados?", conectada),
-      h("p", { class: "nota apoio" }, c ? "Saldo no dia em que a conta começou no app:" : "Quanto há na conta agora:"),
-      saldo.campos, campo(c ? "Data do saldo inicial" : "Data desse saldo", data),
+      c?.abertura ? h("p", { class: "nota apoio" }, `O saldo parte da abertura de ${nomeDoMes(c.abertura.mes)}: ${brl(c.abertura.saldo)}. Para mudar, escolha o mês em Contas e toque em Corrigir este mês.`) : [h("p", { class: "nota apoio" }, c ? "Saldo no dia em que a conta começou no app:" : "Quanto há na conta agora:"),
+      saldo.campos, campo(c ? "Data do saldo inicial" : "Data desse saldo", data)],
+      c?.banco && h("button", { type: "button", class: "link", onclick: (e) => { e.target.closest("dialog").close(); janelaAjuste(c); } }, "Ajustar saldo"),
     ],
     async salvar() {
       if (!nome.value.trim()) { nome.focus(); throw new Error("Dê um nome para a conta."); }
-      const corpo = { nome: nome.value, tipo: tipo.value, dia_a_dia: uso.valor, saldo_inicial: saldo.ler(), data_inicial: data.value };
+      const corpo = { nome: nome.value, tipo: tipo.value, dia_a_dia: uso.valor, saldo_inicial: saldo.ler(), data_inicial: data.value, agencia: agencia.value, numero: numero.value };
       await api(c ? "PUT" : "POST", c ? `contas/${c.id}` : "contas", corpo);
       if (conectada && conectada.valor !== c.ja_conectada && tipo.value === "investimento") await api("POST", `contas/${c.id}/conectada`, { ja_conectada: conectada.valor });
       return mudar(() => {}, `${nome.value.trim()}: ${c ? "mudança salva" : "conta incluída"}`);

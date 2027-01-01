@@ -29,14 +29,14 @@ def gerar_zip(con, usuario: int) -> bytes:
         categorias = regras.listar_categorias(con, usuario)
         lancamentos = con.execute(regras._CONSULTA + "AND l.excluido_em IS NULL ORDER BY l.data, l.id", (usuario,)).fetchall()
         conectados = investimentos.gravados(con, usuario)
-        mensais = historico.listar(con, usuario)
+        mensais, bancos = historico.listar(con, usuario), historico.dados_dos_bancos(con, usuario)
     finally:
         con.execute("COMMIT")
     sim = lambda v: "sim" if v else "não"
     t = texto_seguro
     arquivos = {
-        "contas.csv": _csv(["Nome", "Tipo", "Dia a dia", "Saldo inicial", "Data inicial", "Saldo", "Arquivada"], (
-            [t(c["nome"]), c["tipo"], sim(c["dia_a_dia"]), numero(c["saldo_inicial"]), br(c["data_inicial"]), numero(c["saldo"]), sim(c["arquivada"])] for c in contas)),
+        "contas.csv": _csv(["Nome", "Tipo", "Dia a dia", "Saldo inicial", "Data inicial", "Saldo", "Arquivada", "Agência", "Número"], (
+            [t(c["nome"]), c["tipo"], sim(c["dia_a_dia"]), numero(c["saldo_inicial"]), br(c["data_inicial"]), numero(c["saldo"]), sim(c["arquivada"]), t(c["agencia"]), t(c["numero"])] for c in contas)),
         "categorias.csv": _csv(["Nome", "Tipo", "Arquivada"], ([t(c["nome"]), c["tipo"], sim(c["arquivada"])] for c in categorias)),
         "lancamentos.csv": _csv(["Data", "Descrição", "Tipo", "Situação", "Valor", "Conta", "Outra conta", "Categoria"], (
             [br(l["data"]), t(l["descricao"]), l["tipo"], l["situacao"], numero(l["valor"]), t(l["conta"]), t(l["outra_conta"]), t(l["categoria"])] for l in lancamentos)),
@@ -45,6 +45,7 @@ def gerar_zip(con, usuario: int) -> bytes:
             for g in conectados for i in g["itens"])),
         "saldos-mensais.csv": _csv(["Mês", "Banco", "Parte", "Saldo", "Origem"], (
             [f"{s['mes'][5:]}/{s['mes'][:4]}", t(s["banco"]), historico.PARTES[s["parte"]], numero(s["saldo"]), s["origem"]] for s in mensais)),
+        "bancos.csv": _csv(["Banco", "Nome", "Agência", "Número"], ([t(b), t(d["nome"]), t(d["agencia"]), t(d["numero"])] for b, d in bancos.items())),
     }
     saida = io.BytesIO()
     with zipfile.ZipFile(saida, "w", zipfile.ZIP_DEFLATED) as z:
