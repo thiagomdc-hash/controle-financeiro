@@ -344,10 +344,18 @@ def _ultimo_mes(con, usuario: int) -> str | None:
                        (usuario, datas.hoje().isoformat()[:7])).fetchone()[0]
 
 
+def _ultimo_saldo(con, usuario: int, banco: str, parte: str) -> tuple[str, int] | None:
+    """A última abertura desta parte, e o mês dela. Num mês digitado pela metade, vale a anterior. Quem saiu da planilha não volta."""
+    mes = _ultimo_mes(con, usuario)
+    da_planilha = con.execute("SELECT max(mes) FROM saldos_mensais WHERE usuario_id = ? AND origem = 'planilha' AND mes <= ?", (usuario, mes)).fetchone()[0]
+    linha = con.execute("SELECT mes, saldo FROM saldos_mensais WHERE (usuario_id, banco, parte) = (?,?,?) AND origem <> 'estimado' AND mes BETWEEN ? AND ? ORDER BY mes DESC LIMIT 1",
+                        (usuario, banco, parte, da_planilha or "", mes)).fetchone()
+    return linha and tuple(linha)
+
+
 def _partes_com_saldo(con, usuario: int, banco: str) -> list[str]:
     """O que o banco tem na última abertura informada."""
-    return [p for p, in con.execute("SELECT parte FROM saldos_mensais WHERE usuario_id = ? AND banco = ? AND mes = ? AND saldo <> 0 AND origem <> 'estimado' ORDER BY parte",
-                                    (usuario, banco, _ultimo_mes(con, usuario)))]
+    return [p for p in PARTES if (s := _ultimo_saldo(con, usuario, banco, p)) and s[1]]
 
 
 def _ligar_parte(con, usuario: int, id_: int, banco: str, parte: str) -> None:
@@ -368,9 +376,9 @@ def _entrar(con, usuario: int, banco: str, parte: str, dia_a_dia: bool = False) 
     mes = _ultimo_mes(con, usuario)
     if not mes:
         raise Recusa("O histórico ainda não tem uma abertura que já chegou.")
-    saldo = con.execute("SELECT saldo FROM saldos_mensais WHERE (usuario_id, banco, parte, mes) = (?,?,?,?) AND origem <> 'estimado'", (usuario, banco, parte, mes)).fetchone()
+    mes, saldo = _ultimo_saldo(con, usuario, banco, parte) or (mes, 0)
     dito = juntas[0] | dict(nome=juntas[0]["titulo"]) if juntas else dados_dos_bancos(con, usuario).get(banco, _vazio(banco))
-    nova = regras.criar_conta(con, usuario, dito | dict(tipo=parte, dia_a_dia=dia_a_dia, saldo_inicial=saldo[0] if saldo else 0, data_inicial=f"{mes}-01"),
+    nova = regras.criar_conta(con, usuario, dito | dict(tipo=parte, dia_a_dia=dia_a_dia, saldo_inicial=saldo, data_inicial=f"{mes}-01"),
                               juntas[0]["grupo"] if juntas else None)
     _ligar_parte(con, usuario, nova["id"], banco, parte)
     con.execute("DELETE FROM dados_do_banco WHERE usuario_id = ? AND chave = ?", (usuario, chave))
@@ -381,6 +389,7 @@ def partes_livres(con, usuario: int) -> list[dict]:
     """As partes dos bancos da planilha que ainda não são conta do app, para a pessoa escolher numa transferência. `tem`: já há saldo nela."""
     mes, hoje = _ultimo_mes(con, usuario), datas.hoje().isoformat()
     contas, ditos, livres = regras.listar_contas(con, usuario), dados_dos_bancos(con, usuario), []
+    arquivadas = {(c["banco"], c["parte"]) for c in regras.listar_contas(con, usuario, arquivadas=True) if c["arquivada"]}
     for banco in sorted(_nomes(con, usuario).values()) if mes else []:
         juntas = [c for c in contas if c["banco"] == banco]
         ficha = juntas[0] | dict(nome=juntas[0]["titulo"]) if juntas else ditos.get(banco, _vazio(banco))
@@ -389,12 +398,23 @@ def partes_livres(con, usuario: int) -> list[dict]:
             continue
         tipos = {c["tipo"] for c in regras.do_grupo(con, usuario, juntas[0]["grupo"])} if juntas else set()
         for parte in PARTES:
-            if parte in tipos or any(c["parte"] == parte for c in juntas):
+            if parte in tipos or any(c["parte"] == parte for c in juntas) or (banco, parte) in arquivadas:
                 continue
-            saldo = con.execute("SELECT saldo FROM saldos_mensais WHERE (usuario_id, banco, parte, mes) = (?,?,?,?) AND origem <> 'estimado'", (usuario, banco, parte, mes)).fetchone()
+            saldo = _ultimo_saldo(con, usuario, banco, parte)
             livres.append({k: ficha[k] for k in ("nome", "titular", "instituicao", "apelido")} | dict(
-                banco=banco, parte=parte, saldo=saldo[0] if saldo else 0, tem=parte in com, grupo=juntas[0]["grupo"] if juntas else None))
+                banco=banco, parte=parte, saldo=saldo[1] if saldo else 0, tem=parte in com, grupo=juntas[0]["grupo"] if juntas else None))
     return livres
+
+
+def resumo(con, usuario: int, mes: str) -> dict:
+    """O resumo com todos os bancos, também os da planilha que ainda não são conta do app: uma transferência entre contas não muda o total."""
+    r, livres = regras.resumo(con, usuario, mes), partes_livres(con, usuario)
+    fora = sum(p["saldo"] for p in livres)
+    aplicado = sum(p["saldo"] for p in livres if p["parte"] == "investimento")
+    repetido = aplicado if r["investimentos"] is not None else 0  # pode ser o mesmo dinheiro que veio de uma conexão
+    aportes = sum(-l["valor"] for l in regras.listar_lancamentos(con, usuario, mes, situacao="realizado", limite=10**6)["itens"] if l["movimento"] == "aporte")
+    return r | dict(saldo_total=r["saldo_total"] + fora, patrimonio=r["patrimonio"] + fora - repetido, repetido=r["repetido"] + repetido, aportes=aportes,
+                    aplicado=aplicado + sum(c["saldo"] for c in regras.listar_contas(con, usuario) if c["tipo"] == "investimento"))
 
 
 def _ponta(con, usuario: int, p: dict, data: str) -> int:

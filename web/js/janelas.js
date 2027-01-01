@@ -83,9 +83,9 @@ function campoSaldo(inicial) {
 export const NOMES_DE_TIPO = { gasto: "Gasto", receita: "Receita", transferencia: "Transferência", ajuste: "Ajuste de saldo" };
 
 /** Sem argumento, inclui. Com `l`, edita o que está no servidor. Com `pendente`, corrige um recusado. */
-export function janelaLancamento({ l, pendente } = {}) {
+export function janelaLancamento({ l, pendente, tipo: comecaEm } = {}) {
   const contas = contasAtivas();
-  if (!contas.length) {
+  if (!contas.length && !(comecaEm && estado.partesLivres.some((p) => p.tem))) {
     if (estado.semRede) return avisar("Inclua uma conta quando a internet voltar.");
     avisar("Inclua uma conta antes do primeiro lançamento.");
     return janelaIncluirConta();
@@ -99,7 +99,7 @@ export function janelaLancamento({ l, pendente } = {}) {
   // Um código por janela aberta: tocar duas vezes em Salvar não grava duas vezes
   const pedido = crypto.randomUUID();
   base.terceiro = l?.terceiro || pendente?.corpo.terceiro || "";
-  let tipo = base.terceiro && !estado.semRede ? "transferencia" : base.tipo ?? "gasto", escolheu = Boolean(l || pendente), espera;
+  let tipo = base.terceiro && !estado.semRede ? "transferencia" : base.tipo ?? comecaEm ?? "gasto", escolheu = Boolean(l || pendente), espera;
 
   const valor = campoValor(base.valor), descricao = h("input", { autocomplete: "off", maxlength: 80, placeholder: "Ex.: Padaria", value: base.descricao ?? "" });
   const data = h("input", { type: "date", value: base.data ?? estado.hoje, min: "2000-01-01", max: "2100-12-31" });

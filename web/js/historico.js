@@ -367,6 +367,7 @@ function ver() {
   return [
     faixa("Contas", maiuscula(porExtenso(m)), h("div", { class: "options" },
       !pequena.matches && h("button", { "data-foco": "meses", onclick: () => { banco = ""; ir("meses"); } }, "Mês a mês"),
+      h("button", { "data-foco": "rendimento", onclick: () => { location.hash = "rendimento"; } }, "Rendimento"),
       h("button", { "data-foco": "cadastradas", onclick: () => ir("cadastradas") }, "Contas cadastradas"))),
     h("div", { class: "cols lado historico" },
       h("section", {}, abas, grafico, p.tempo, !pequena.matches && resto),

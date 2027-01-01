@@ -40,7 +40,7 @@ export function secaoDeTipos(tem, { nova, detalhes } = {}) {
   };
 }
 
-const deQuem = (i) => (bancoDe(i) ? [tituloDaConta(i), quemE(i)].filter(Boolean).join(", ") : i.nome);
+export const deQuem = (i) => (bancoDe(i) ? [tituloDaConta(i), quemE(i)].filter(Boolean).join(", ") : i.nome);
 const ativaHoje = (c) => c.mudancas.filter((m) => m <= estado.hoje).length % 2 === 0;
 
 /** As contas entre as quais o dinheiro anda, cada uma com os tipos dela, também as da planilha que ainda não são conta do app.

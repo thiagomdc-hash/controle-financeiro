@@ -1,7 +1,7 @@
 """Hoje partindo da abertura do mês, no Chrome, com bancos e valores inventados."""
 import pytest
 
-from testes.test_navegador import aviso, expect, foto, incluir_conta, lancar, pagina, servidor  # noqa: F401
+from testes.test_navegador import abrir, aviso, expect, foto, incluir_conta, lancar, pagina, servidor  # noqa: F401
 from testes.test_navegador_historico import cabe
 
 pytestmark = pytest.mark.navegador
@@ -48,6 +48,7 @@ def test_escolher_contas_e_ver_o_saldo_partir_da_abertura(pagina):
         p.set_viewport_size(dict(width=largura, height=844))
         cabe(p)
         foto(p, f"abertura-hoje-{largura}")
+    abrir(p, "Saldos e contas")
     p.get_by_role("link", name="Ver desde").click()
     expect(p.get_by_role("group", name="O que mostrar")).to_be_visible()
 
@@ -64,7 +65,7 @@ def test_trazer_mais_um_banco_depois_e_desmarcar(pagina):
     expect(p.get_by_role("button", name="Usar em Hoje")).to_be_disabled()
     p.get_by_label("Banco Verde").check()
     p.get_by_label("Banco Azul").uncheck()
-    expect(p.locator("main")).to_contain_text("Sai do saldo de Hoje. A conta e os lançamentos continuam em Contas, em Guardado.")
+    expect(p.locator("main")).to_contain_text("Sai do saldo de Hoje. A conta e os lançamentos continuam em Contas.")
     p.get_by_role("button", name="Usar em Hoje").click()
     expect(p.locator("main .hero")).to_have_text("R$1.200,00")
 
@@ -109,7 +110,7 @@ def test_contas_e_historico_numa_pagina_so(pagina):
     expect(p.locator(".mc b").first).to_have_text("Banco Azul")
     outras = p.locator(".linhas li").filter(has_text="Bolso")  # conta que não está no histórico também aparece
     expect(outras).to_contain_text("R$\u00a0120,00")
-    expect(valor(p, "Saldo de todas as contas")).to_have_text("R$\u00a0120,00")
+    expect(valor(p, "Saldo de todas as contas")).to_have_text("R$\u00a095.120,00")  # com os bancos do histórico
     p.get_by_role("button", name="Ver a tabela").click()
     expect(grafico).to_have_count(0)
     menu.click()  # já estando nesta parte, volta ao começo dela

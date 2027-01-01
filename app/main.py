@@ -16,7 +16,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, StrictBool, StrictInt, model_validator
 
-from . import backup, bancos, belvo, conexao, datas, exportar, historico, indicadores, investimentos, investimentos_simulados, login, pluggy, regras
+from . import backup, bancos, belvo, conexao, datas, exportar, historico, indicadores, investimentos, investimentos_simulados, login, painel, pluggy, regras, rendimento
 from .banco import conectar, migrar
 from .config import Config
 
@@ -173,6 +173,23 @@ class SaldoDoMes(BaseModel):
     banco: str = Field(min_length=1, max_length=historico.NOME_MAXIMO)
     parte: Literal["corrente", "investimento"]
     saldo: Annotated[StrictInt, Field(gt=-historico.VALOR_MAXIMO, lt=historico.VALOR_MAXIMO)] | None
+
+
+class SaldoDoInvestimento(BaseModel):
+    """Conta do app ou banco da planilha, um dos dois."""
+    conta_id: Id | None = None
+    banco: str | None = Field(None, min_length=1, max_length=historico.NOME_MAXIMO)
+    saldo: Annotated[StrictInt, Field(gt=-historico.VALOR_MAXIMO, lt=historico.VALOR_MAXIMO)]
+
+    @model_validator(mode="after")
+    def um_lugar(self):
+        if (self.conta_id is None) == (self.banco is None):
+            raise ValueError("Escolha a conta.")
+        return self
+
+
+class SaldosDosInvestimentos(BaseModel):
+    saldos: list[SaldoDoInvestimento] = Field(min_length=1, max_length=200)
 
 
 class BancoDoHistorico(BaseModel):
@@ -403,10 +420,9 @@ def criar_app(config: Config) -> FastAPI:
         hoje = datas.hoje().isoformat()
         copia = backup.ultima(config.copias)
         return dict(usuario=u, hoje=hoje, contas=regras.listar_contas(con, u["id"], arquivadas=True),
-                    categorias=regras.listar_categorias(con, u["id"]), cores=regras.CORES, resumo=regras.resumo(con, u["id"], hoje[:7]),
-                    previstos=regras.listar_lancamentos(con, u["id"], situacao="previsto", limite=6),
+                    categorias=regras.listar_categorias(con, u["id"]), cores=regras.CORES, resumo=historico.resumo(con, u["id"], hoje[:7]),
                     ultimos=regras.listar_lancamentos(con, u["id"], situacao="realizado", limite=6)["itens"],
-                    investimentos=investimentos.gravados(con, u["id"]), abertura=historico.para_hoje(con, u["id"]), partes_livres=historico.partes_livres(con, u["id"]),
+                    investimentos=investimentos.gravados(con, u["id"]), abertura=historico.para_hoje(con, u["id"]), painel=painel.ver(con, u["id"]), partes_livres=historico.partes_livres(con, u["id"]),
                     ultima_copia=copia.stem.removeprefix("diaria-") if copia else None)
 
     @app.get("/api/lancamentos")
@@ -520,6 +536,14 @@ def criar_app(config: Config) -> FastAPI:
         return bytes(conteudo)
 
     Planilha = Annotated[bytes, Depends(receber_planilha)]
+
+    @app.get("/api/rendimento/{mes}")
+    def ver_rendimento(con: Con, u: Usuario, mes: str):
+        return rendimento.ver(con, u["id"], mes)
+
+    @app.put("/api/rendimento/{mes}")
+    def informar_saldos(con: Con, u: Usuario, mes: str, d: SaldosDosInvestimentos):
+        return rendimento.informar(con, u["id"], mes, [s.model_dump() for s in d.saldos])
 
     @app.get("/api/historico")
     def ver_historico(con: Con, u: Usuario):

@@ -2,7 +2,7 @@
 import pytest
 
 from testes.test_historico import dia, planilha
-from testes.test_navegador import aviso, expect, foto, incluir_conta, pagina, saldo, servidor  # noqa: F401
+from testes.test_navegador import abrir, aviso, expect, foto, incluir_conta, pagina, saldo, servidor  # noqa: F401
 from testes.test_navegador_bancos import banco
 from testes.test_navegador_cadastro import conta
 from testes.test_navegador_historico import cabe, enviar
@@ -154,6 +154,7 @@ def test_lancamento_pergunta_o_tipo_e_hoje_acompanha(cadastro):
     expect(hero).to_have_text("R$1.900,00")
     feito = p.locator("main li").filter(has_text="Aporte")
     expect(feito).to_contain_text("para Itaú | Bruno: Investimento")
+    abrir(p, "Últimos lançamentos")
     feito.locator("button").click()  # era para a conta corrente: corrige pelo próprio lançamento
     assert (escolhido(j, "De"), escolhido(j, "Para")) == (["Itaú, Ana", "Conta corrente"], ["Itaú, Bruno", "Investimento"])
     lado(j, "Para", "Itaú, Bruno", "Conta corrente")
@@ -249,6 +250,7 @@ def test_conta_de_terceiro(pagina):
     linha = p.locator("main li").filter(has_text="Carlos Lima")
     for texto in ("Para Carlos Lima", "Moradia", "Conta de terceiro"):
         expect(linha).to_contain_text(texto)
+    abrir(p, "Últimos lançamentos")
     linha.locator("button").first.click()
     expect(j.get_by_label("Conta de terceiro")).to_be_checked()
     expect(j.get_by_label("Para quem foi enviado")).to_have_value("Carlos Lima")

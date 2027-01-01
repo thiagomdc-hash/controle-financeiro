@@ -73,3 +73,23 @@ Programado em 01/01/2027, para a pessoa testar antes de publicar.
 - De outro tipo para investimento é **aporte**; o contrário é **resgate**; entre investimentos, nenhum dos dois. O app deduz pelo tipo das contas. Isso vai servir para calcular o rendimento, ainda não programado.
 - Nas janelas de transferência, conta e tipo são dois campos. O tipo só vem escolhido quando a conta tem um só.
 - **Conta de terceiro:** só existe a saída. É gravada como gasto, com categoria opcional e o nome de quem recebeu (`lancamentos.terceiro`, migração 012). Sai do patrimônio e entra nos gastos do mês. Ao corrigir entre conta própria e de terceiro, sai o lançamento antigo e entra um novo.
+
+## Investimentos e rendimento (01/01/2027)
+Tela em Contas > Rendimento (`#rendimento`), cálculo em `app/rendimento.py`. Aprovada na prévia em 01/01/2027.
+- **Total aplicado** = saldo no dia 1º + aportes - resgates. **Rendimento** = saldo no dia 1º do mês seguinte - total aplicado.
+- As datas pesam só na porcentagem: cada movimento vale pelos dias do mês em que ficou aplicado, contando o próprio dia. A porcentagem é o rendimento sobre essa média.
+- Entre investimentos, muda cada um e não o total. Envio a terceiro saindo de um investimento conta como resgate. Receita, gasto e ajuste lançados na própria conta de investimento fazem parte do rendimento.
+- Só há rendimento com os dois saldos informados. Estimativa não vale. Com parte dos saldos, o app apura só quem já tem.
+- Começa no último mês da planilha, que não guarda aportes, ou no primeiro aporte lançado, o que vier antes.
+- O saldo informado ali é a mesma abertura do mês de Contas. Conta de investimento feita no app passa a ter abertura por mês.
+- **Saldo de todas as contas** soma também os bancos da planilha que ainda não são conta do app. Num mês digitado pela metade, cada parte vale pela última abertura informada.
+
+## O painel de Hoje (01/01/2027)
+- Uma tela só: painel executivo no computador e lista no celular. Modelos escolhidos na prévia.
+- **Saldo do dia a dia:** o de sempre. O previsto para o fim do mês soma os previstos das contas do dia a dia, também os atrasados.
+- **Resultado do mês:** entradas menos gastos. Transferência, aporte e resgate não entram.
+- **Gastos por categoria:** até seis linhas. Se houver mais, as menores viram Outras. A porcentagem do círculo é a parte do que entrou no mês.
+- **Comparação:** contra o mês anterior até o mesmo dia. No último dia do mês, contra o mês inteiro. Só aparece quando o primeiro lançamento da pessoa é, no máximo, do dia 7 do mês anterior.
+- **Variação do patrimônio:** de uma abertura do histórico à outra. Sem ela quando falta banco ou há estimativa.
+- **Próximos compromissos:** os seis primeiros previstos, com o saldo do dia a dia depois de cada um.
+- No fim, recolhidos: Saldos e contas, e Últimos lançamentos.

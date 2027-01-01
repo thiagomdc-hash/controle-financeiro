@@ -42,7 +42,7 @@ async function gravar() {
 /** O que acontece com o saldo, antes de gravar. */
 function efeito(b) {
   const e = escolhas[b.banco], conta = dados.contas.find((c) => c.id === e.conta), dia1 = `01/${dados.mes.slice(5)}/${dados.mes.slice(0, 4)}`;
-  if (b.conta_id) return e.usar ? (b.dia_a_dia ? "Já está em Hoje." : "Volta para o saldo de Hoje.") : b.dia_a_dia ? "Sai do saldo de Hoje. A conta e os lançamentos continuam em Contas, em Guardado." : "Está em Contas, em Guardado.";
+  if (b.conta_id) return e.usar ? (b.dia_a_dia ? "Já está em Hoje." : "Volta para o saldo de Hoje.") : b.dia_a_dia ? "Sai do saldo de Hoje. A conta e os lançamentos continuam em Contas." : "Está em Contas.";
   if (!e.usar) return "Fica só no histórico.";
   if (!conta) return `Conta nova, começando em ${dia1} com ${brl(b.saldo)}.`;
   if (conta.data_inicial > `${dados.mes}-01`) return `Esta conta começou em ${ddmm(conta.data_inicial)}, depois da abertura. O saldo continua ${brl(conta.saldo)} até a próxima abertura.`;

@@ -5,12 +5,13 @@ import { investimentos } from "./investimentos.js";
 import { doHistorico } from "./aberturas.js";
 import { abrirNoComeco, contas, historico } from "./historico.js";
 import { indicadores } from "./indicadores.js";
+import { rendimento } from "./rendimento.js";
 import * as telas from "./telas.js";
 import { $, avisar, diasNoMes, esconderValores, h, hojeAqui, icone, nomeDoMes, plural, valoresEscondidos, versao } from "./util.js";
 
 const MENU = [["hoje", "Hoje"], ["lancamentos", "Lançamentos"], ["contas", "Contas"], ["planos", "Planos"], ["relatorios", "Relatórios"], ["indicadores", "Indicadores"]];
-const TITULOS = Object.fromEntries([...MENU, ["ajustes", "Ajustes"], ["investimentos", "Investimentos"], ["historico", "Contas"], ["do-historico", "Contas"]]);
-const TELAS = { ...telas, contas, historico, "do-historico": doHistorico, indicadores, investimentos };
+const TITULOS = Object.fromEntries([...MENU, ["ajustes", "Ajustes"], ["investimentos", "Investimentos"], ["historico", "Contas"], ["do-historico", "Contas"], ["rendimento", "Contas"]]);
+const TELAS = { ...telas, contas, historico, "do-historico": doHistorico, rendimento, indicadores, investimentos };
 const NOME = document.title;
 const atual = () => (location.hash.slice(1) in TITULOS ? location.hash.slice(1) : "hoje");
 
@@ -43,12 +44,12 @@ function cabecalho(qual) {
   return h("header", { class: "top" },
     h("img", { class: "marca", src: "/icones/marca.svg", alt: "", width: 40, height: 40 }),
     h("h1", { tabindex: "-1" }, TITULOS[qual]),
-    h("nav", { class: "nav", "aria-label": "Telas" }, MENU.map(([id, nome]) => h("a", { href: `#${id}`, onclick: id === "contas" && abrirNoComeco, "data-foco": `menu-${id}`, "aria-current": (qual === id || (["historico", "do-historico"].includes(qual) && id === "contas")) && "page" }, icone(id), nome))),
+    h("nav", { class: "nav", "aria-label": "Telas" }, MENU.map(([id, nome]) => h("a", { href: `#${id}`, onclick: id === "contas" && abrirNoComeco, "data-foco": `menu-${id}`, "aria-current": (qual === id || (["historico", "do-historico", "rendimento"].includes(qual) && id === "contas")) && "page" }, icone(id), nome))),
     h("button", { class: "icon", "data-foco": "atualizar", "aria-label": "Atualizar a página", "aria-busy": String(atualizando), disabled: atualizando, onclick: atualizar }, icone("atualizar")),
     h("button", { class: "icon", "data-foco": "olho", "aria-label": "Esconder os valores", "aria-pressed": String(valoresEscondidos()),
       onclick: () => { esconderValores(!valoresEscondidos()); desenhar(); } }, icone(valoresEscondidos() ? "olhoFechado" : "olho")),
     h("a", { class: "icon", href: "#ajustes", "data-foco": "ajustes", "aria-label": "Ajustes", "aria-current": ["ajustes", "investimentos"].includes(qual) && "page" }, icone("ajustes")),
-    !(["investimentos", "historico", "do-historico"].includes(qual) || (qual === "contas" && estado.abertura?.patrimonio)) && h("button", { class: "btn primary", "data-foco": "novo", "aria-label": "Incluir lançamento", onclick: () => janelaLancamento() },
+    !(["investimentos", "historico", "do-historico", "rendimento"].includes(qual) || (qual === "contas" && estado.abertura?.patrimonio)) && h("button", { class: "btn primary", "data-foco": "novo", "aria-label": "Incluir lançamento", onclick: () => janelaLancamento() },
       h("span", { class: "texto" }, "+ Lançamento"), h("span", { class: "plus" }, "+")));
 }
 

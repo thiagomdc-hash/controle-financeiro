@@ -120,6 +120,11 @@ def saldo(p):
     return p.evaluate("fetch('/api/inicio').then(r => r.json()).then(d => d.resumo.saldo_total)")
 
 
+def abrir(p, titulo):
+    """Um dos detalhes recolhidos no fim de Hoje."""
+    p.locator("summary", has_text=titulo).click()
+
+
 def aviso(p):
     return p.locator("#aviso")
 
@@ -455,6 +460,7 @@ def test_investimentos_do_belvo(pagina):
         p.set_viewport_size(dict(width=largura, height=844))
         foto(p, f"belvo-4-contas-{largura}")
     p.goto("/#hoje")
+    abrir(p, "Saldos e contas")
     expect(p.get_by_text("Patrimônio total")).to_be_visible()
     foto(p, "belvo-6-hoje-390")
     p.goto("/#contas")
