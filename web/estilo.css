@@ -377,8 +377,29 @@ dialog .apoio + .linhas { margin-top: 12px; }
 .quem small { display: flex; flex-wrap: wrap; gap: 0 10px; font-size: 12px; line-height: 18px; color: var(--text-2); }
 .mct.soma { min-height: 44px; border-top-color: var(--ink); font-weight: 600; }
 .cel { display: none; }
-.rola { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
-.rola button { flex: none; }
+.pes.muitas { gap: 2px; }
+@media (max-width: 359px) { .pes { gap: 2px; } }
+/* curva do tempo: o histórico em cinza, o período em preto e pintado embaixo */
+.fio { display: flex; align-items: center; margin: 0 -12px; }
+.fio .icon { flex: none; width: 44px; height: 44px; display: grid; place-items: center; }
+.fio .icon svg { width: 20px; height: 20px; }
+.fio .icon:disabled { opacity: .3; cursor: default; }
+.curva { position: relative; flex: 1; height: 64px; margin: 0 12px; touch-action: pan-y; user-select: none; -webkit-user-select: none; cursor: pointer; }
+.curva svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.sob { fill: var(--rule); stroke: none; }
+.sob.escuro { fill: var(--ink); }
+.passado { stroke: var(--track); }
+.escolhido { stroke: var(--ink); stroke-width: 2; }
+.janela-t { position: absolute; top: 0; bottom: 0; cursor: grab; }
+.ponta { position: absolute; z-index: 1; top: 0; bottom: 0; width: 32px; cursor: ew-resize; }
+.ponta.a { margin-left: -28px; }
+.ponta.b { margin-left: -4px; }
+.ponta::before { content: ""; position: absolute; top: calc(var(--y) - 4px); width: 8px; height: 8px; box-sizing: border-box; border: 1px solid var(--ink); border-radius: 50%; background: var(--now); }
+.ponta.a::before { right: 0; }
+.ponta.b::before { left: 0; }
+.tempo p { display: flex; justify-content: space-between; gap: 10px; font-size: 12px; line-height: 18px; color: var(--text-2); }
+.tempo p b { font-weight: 600; color: var(--ink); }
+.tempo .anos { margin-top: 0; }
 .lado .mes-aberto .hero { padding-bottom: 4px; }
 @media (min-width: 800px) { .pes { height: 196px; } }
 @media (max-width: 799px) {

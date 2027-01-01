@@ -72,10 +72,8 @@ def test_celular_mostra_os_meses_no_alto_e_as_contas_embaixo(pagina):
     expect(colunas.last).to_have_attribute("aria-label", "Janeiro de 2027: R$\u00a071.700,00")
     expect(colunas.first).to_have_attribute("aria-label", "Fevereiro de 2026: R$\u00a059.600,00")
     assert p.locator(".mc").first.bounding_box()["y"] < 844 - 58  # a primeira conta aparece sem rolar
-    p.get_by_role("button", name="2026", exact=True).click()
-    expect(colunas).to_have_count(12)
     expect(p.locator(".pes .vago")).to_have_count(1)
-    p.get_by_role("button", name="Agosto: R$").click()
+    p.get_by_role("button", name="Agosto de 2026: R$").click()
     aberto = p.locator(".mes-aberto")
     expect(aberto).to_contain_text("Abertura de agosto de 2026")
     expect(aberto.locator(".hero")).to_have_text("R$66.200,00")
@@ -86,7 +84,7 @@ def test_celular_mostra_os_meses_no_alto_e_as_contas_embaixo(pagina):
     expect(p.locator(".soma .tot")).to_have_text("66.200,00")
     expect(aberto).to_contain_text("▲ 1.100,00 desde o mês anterior")
     foto(p, "historico-celular")
-    p.get_by_role("button", name="Maio: R$").click()
+    p.get_by_role("button", name="Maio de 2026: R$").click()
     expect(aberto).to_contain_text("Estimado")
     expect(p.get_by_role("button", name="Informar o valor real")).to_be_visible()
     for parte, valor in (("Conta corrente", "1.900,00"), ("Investimentos", "61.000,00")):
@@ -94,11 +92,8 @@ def test_celular_mostra_os_meses_no_alto_e_as_contas_embaixo(pagina):
         expect(aberto.locator(".hero")).to_have_text("R$" + valor)
         expect(p.locator(".soma .tot")).to_have_text(valor)
     p.get_by_role("button", name="Tudo", exact=True).click()
-    expect(colunas).to_have_count(2)
-    p.set_viewport_size(dict(width=190, height=844))  # como quem tem muitos anos: o escolhido continua à vista
-    p.get_by_role("button", name="2026", exact=True).click()
-    p.wait_for_function("(() => { const f = document.querySelector('.rola').getBoundingClientRect(), s = document.querySelector('.rola [aria-pressed=true]').getBoundingClientRect(); return s.left >= f.left && s.right <= f.right; })()")
-    p.get_by_role("button", name="Tudo", exact=True).click()
+    expect(colunas).to_have_count(13)
+    colunas.last.click()
     p.locator(".mc").get_by_role("button", name="Banco Azul", exact=True).click()  # o gráfico passa a mostrar só esta conta
     expect(aberto.locator(".hero")).to_have_text("R$62.000,00")
     expect(aberto).to_contain_text("Banco Azul")
@@ -145,7 +140,8 @@ def test_mes_a_mes_no_computador(pagina):
     p.get_by_role("button", name="Mês a mês").click()
     expect(p.locator(".fecho b")).to_have_count(12)
     expect(p.locator(".fecho b").first).to_have_text("Janeiro de 2027")
-    p.get_by_role("button", name="2026", exact=True).click()
+    p.get_by_role("slider", name="Fim").press("ArrowLeft")
+    expect(p.locator(".fecho b")).to_have_count(11)
     dezembro = p.locator(".fecho").first
     expect(dezembro.locator(".n")).to_have_text(["2.600,00", "68.000,00", "70.600,00"])
     dezembro.click()
@@ -250,3 +246,117 @@ def test_apagar_pede_confirmacao_e_outra_pessoa_nao_ve(pagina):
     p.get_by_role("button", name="Apagar o histórico").click()
     j.get_by_role("button", name="Apagar", exact=True).click()
     expect(p.get_by_role("button", name="Digitar sem planilha")).to_be_visible()
+
+
+# jan/2024 a jan/2027: 37 meses
+LONGA = planilha(*[[dia(2024 + n // 12, n % 12 + 1), "Banco Azul", 1000 + 10 * n, 1000 * n] for n in range(37)])
+
+
+def importar_longa(p):
+    enviar(p, LONGA)
+    p.get_by_role("button", name="Gravar 74 saldos").click()
+    expect(p.locator(".curva")).to_be_visible()
+
+
+def puxar(p, alvo, dx):
+    alvo.scroll_into_view_if_needed()
+    c = alvo.bounding_box()
+    x, y = c["x"] + c["width"] / 2, c["y"] + c["height"] / 2
+    p.mouse.move(x, y)
+    p.mouse.down()
+    p.mouse.move(x + dx, y, steps=6)
+    p.mouse.up()
+
+
+def test_curva_do_tempo_escolhe_o_periodo(pagina):
+    p = pagina
+    importar_longa(p)
+    periodo, colunas = p.locator(".tempo b"), p.locator(".pes button")
+    antes, depois = p.get_by_role("button", name="Período anterior"), p.get_by_role("button", name="Período seguinte")
+    expect(periodo).to_have_text("fev 2026 a jan 2027")
+    expect(depois).to_be_disabled()
+    expect(p.get_by_role("group", name="Período", exact=True).get_by_role("button")).to_have_text(["12 meses", "24 meses", "Tudo"])  # 5 anos só quando houver
+    antes.click()  # anda o tamanho do período
+    expect(periodo).to_have_text("fev 2025 a jan 2026")
+    expect(colunas.last).to_have_attribute("aria-label", "Janeiro de 2026: R$\u00a025.240,00")
+    expect(p.get_by_role("heading", name="Contas em janeiro de 2026")).to_be_visible()
+    depois.click()
+    expect(periodo).to_have_text("fev 2026 a jan 2027")
+    p.get_by_role("button", name="24 meses").click()
+    expect(colunas).to_have_count(24)
+    cabe(p)
+    p.get_by_role("button", name="Tudo", exact=True).click()  # mais de 24 meses: uma coluna por ano
+    expect(periodo).to_have_text("jan 2024 a jan 2027")
+    expect(colunas).to_have_count(4)
+    expect(colunas.first).to_have_attribute("aria-label", "2024, dezembro: R$\u00a012.110,00")
+    expect(antes).to_be_disabled()
+
+
+def test_curva_do_tempo_arrasta_toca_e_usa_o_teclado(pagina):
+    p = pagina
+    importar_longa(p)
+    periodo = p.locator(".tempo b")
+    comeco, fim = p.get_by_role("slider", name="Começo"), p.get_by_role("slider", name="Fim")
+    mes_px = p.locator(".curva").bounding_box()["width"] / 37
+    puxar(p, comeco, -6 * mes_px)
+    expect(periodo).to_have_text("ago 2025 a jan 2027")
+    expect(p.locator(".pes button")).to_have_count(18)
+    puxar(p, fim, -3 * mes_px)
+    expect(periodo).to_have_text("ago 2025 a out 2026")
+    expect(p.get_by_role("heading", name="Contas em outubro de 2026")).to_be_visible()
+    puxar(p, fim, -400)  # as pontas não se cruzam
+    expect(periodo).to_have_text("ago 2025 a out 2025")
+    puxar(p, p.locator(".curva .janela-t"), -2 * mes_px)  # o meio leva o período inteiro
+    expect(periodo).to_have_text("jun 2025 a ago 2025")
+    fim.press("ArrowRight")
+    expect(periodo).to_have_text("jun 2025 a set 2025")
+    expect(fim).to_be_focused()
+    expect(fim).to_have_attribute("aria-valuetext", "setembro de 2025")
+    p.locator(".curva").click(position=dict(x=2, y=30))  # tocar longe leva o período até ali
+    expect(periodo).to_have_text("jan 2024 a abr 2024")
+
+
+def test_curva_do_tempo_com_o_dedo(pagina):
+    p = pagina
+    importar_longa(p)
+    alvo = p.get_by_role("slider", name="Começo")
+    alvo.scroll_into_view_if_needed()
+    c, mes_px = alvo.bounding_box(), p.locator(".curva").bounding_box()["width"] / 37
+    x, y = c["x"] + c["width"] / 2, c["y"] + c["height"] / 2
+    dedo = p.context.new_cdp_session(p)
+    toque = lambda tipo, *pontos: dedo.send("Input.dispatchTouchEvent", dict(type=tipo, touchPoints=[dict(x=a, y=y) for a in pontos]))
+    toque("touchStart", x)
+    for n in range(1, 13):
+        toque("touchMove", x - n * mes_px / 2)
+    expect(p.locator(".tempo b")).to_have_text("ago 2025 a jan 2027")  # já muda enquanto arrasta
+    toque("touchEnd")
+    expect(p.locator(".tempo b")).to_have_text("ago 2025 a jan 2027")
+
+
+def test_curva_segue_o_que_esta_no_grafico(pagina):
+    p = pagina
+    importar_longa(p)
+    traco = lambda: p.locator(".curva .passado").get_attribute("d")
+    tudo = traco()
+    p.get_by_role("group", name="O que mostrar").get_by_role("button", name="Conta corrente").click()
+    assert traco() != tudo
+    p.get_by_role("group", name="O que mostrar").get_by_role("button", name="Patrimônio").click()
+    assert traco() == tudo
+    assert p.evaluate("['width', 'height'].map(x => getComputedStyle(document.querySelector('.ponta'), '::before')[x])") == ["8px", "8px"]
+    assert p.locator(".ponta").first.bounding_box()["width"] >= 32  # o desenho é pequeno, a área de toque não
+    for largura in (320, 390, 820, 1280):
+        p.set_viewport_size(dict(width=largura, height=844))
+        for nome in ("12 meses", "24 meses", "Tudo"):
+            p.get_by_role("button", name=nome, exact=True).click()
+            cabe(p)
+        p.get_by_role("button", name="24 meses").click()
+        foto(p, f"curva-{largura}")
+
+
+def test_poucos_meses_nao_mostram_a_curva(pagina):
+    p = pagina
+    enviar(p, planilha([dia(2026, 12, 1), "Banco Azul", 10, None], [dia(2027, 1, 1), "Banco Azul", 20, None]))
+    p.get_by_role("button", name="Gravar 2 saldos").click()
+    expect(p.locator(".pes button")).to_have_count(2)
+    expect(p.locator(".curva")).to_have_count(0)
+    expect(p.get_by_role("button", name="Tudo", exact=True)).to_have_count(0)

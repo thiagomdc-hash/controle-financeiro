@@ -177,6 +177,7 @@ Branco sobre o painel, reto, sem borda nem sombra. Margem interna de 12 px, 8 px
 ### Gráficos
 
 - Linha de evolução: 1,5 px em `--ink`, sem grade. O ponto amarelo marca o valor atual ou o dia apontado. Subir ou cair leva ▲ ou ▼, sem cor.
+- Curva do tempo (escolher o período): o histórico inteiro em `--track`, e o trecho escolhido em `--ink`, 2 px, pintado embaixo com `--rule` (investimentos) e `--ink` (conta corrente). As pontas são pontos amarelos de 8 px com contorno, e a área de toque tem 32 px.
 - Barras lisas na cor da situação, sem grade. Meta em tracejado de 1 px, com o valor escrito.
 - Hoje é amarelo com contorno preto. O passado perde força: 42% de opacidade.
 - Legenda com quadradinho de 11 px. A cor nunca é a única pista: há sempre texto ou forma junto.

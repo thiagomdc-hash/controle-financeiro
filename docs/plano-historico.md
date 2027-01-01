@@ -23,6 +23,7 @@ Situação: simulação aprovada e publicada em 31/12/2026. Em 01/01/2027, o sal
 Em Contas, no link **Histórico de saldos**.
 - **Computador:** gráfico à esquerda; à direita, colunas de conta corrente, investimentos e total. O mês abre e mostra os bancos.
 - As telas abrem nos últimos 12 meses, para o começo do ano não ficar com um mês só.
+- **Período pela curva do tempo**, escolha da pessoa em 01/01/2027, no lugar da fileira de anos, que não caberia com muitos anos. A linha segue o saldo do que está no gráfico (aba e conta). As setas andam o tamanho do período, as pontas aumentam ou diminuem, com no mínimo 3 meses, e tocar fora leva o período até ali. Mais de 24 meses: uma coluna por ano, com o último saldo dele. Mês sem registro interrompe a linha. Até 12 meses de histórico, a curva não aparece.
 - **Celular (até 560 px):** uma coluna por mês no alto e os bancos logo embaixo.
 
 ## Limites

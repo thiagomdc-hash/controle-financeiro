@@ -2,7 +2,8 @@
 import { carregar, contasAtivas, estado } from "./estado.js";
 import { campo, janela, janelaConta } from "./janelas.js";
 import { contas as soContas, dadosDoBanco, faixa, foraDoHistorico, vazio } from "./telas.js";
-import { $, api, avisar, brl, h, maiuscula, nomeDoMes, partes, plural, somarMes, valoresEscondidos } from "./util.js";
+import { curva } from "./curva.js";
+import { $, api, avisar, brl, h, icone, maiuscula, nomeDoMes, partes, plural, somarMes, valoresEscondidos } from "./util.js";
 
 const PARTES = { corrente: "Conta corrente", investimento: "Investimentos" };
 const ABAS = { ...PARTES, tudo: "Patrimônio" };
@@ -11,7 +12,7 @@ const MESES = Array.from({ length: 12 }, (_, i) => maiuscula(nomeDoMes(`2027-${S
 const LINHAS = 50; // por página da tabela
 
 let dados = null, dono = null, lido = 0, pedindo = false, erro = "";
-let passo = "ver", parte = "tudo", banco = "", ano = "", aberto = null, pagina = 0; // ano: "12" são os últimos 12 meses; aberto: um mês, como "2027-01"
+let passo = "ver", parte = "tudo", banco = "", vista = null, aberto = null, pagina = 0; // vista: o primeiro e o último mês do período, e sem ela são os últimos 12; aberto: um mês, como "2027-01"
 let arquivo = null, resumo = null, previdencia = true, gravando = false;
 let mes = null, rascunhos = {}, extras = [], outro = "", errados = new Set();
 
@@ -47,8 +48,7 @@ const nomeCurto = (m) => MESES[+m.slice(5) - 1];
 const contaDe = (b) => contasAtivas().find((c) => c.banco === b);
 /** O nome que a pessoa deu. Na planilha, o banco continua com o dele. */
 const apelido = (b) => contaDe(b)?.nome ?? dados.bancos[b]?.nome ?? b;
-/** Com o ano quando a lista passa de um ano para outro. */
-const tituloDe = (m) => nomeCurto(m) + (["12", "tudo"].includes(ano) ? ` de ${m.slice(0, 4)}` : "");
+const tituloDe = (m) => `${nomeCurto(m)} de ${m.slice(0, 4)}`;
 const porExtenso = (m) => `${nomeDoMes(m)} de ${m.slice(0, 4)}`;
 const todosOsBancos = () => [...new Set(DUAS.flatMap((p) => Object.keys(dados.partes[p])))];
 const registro = (b, p, m) => {
@@ -110,7 +110,7 @@ export const contas = () => (estado.abertura?.patrimonio ? historico() : soConta
 
 export function historico() {
   if (dono !== estado.usuario.id) {
-    dono = estado.usuario.id; dados = null; lido = 0; passo = "ver"; arquivo = resumo = aberto = mes = null; rascunhos = {}; extras = []; banco = ano = outro = erro = "";
+    dono = estado.usuario.id; dados = null; lido = 0; passo = "ver"; arquivo = resumo = aberto = mes = null; rascunhos = {}; extras = []; vista = null; banco = outro = erro = "";
   }
   const so = (texto) => [faixa("Contas"), h("div", { class: "largo" }, vazio(texto))];
   if (estado.semRede && !dados) return so("Sem conexão. Esta tela precisa de internet.");
@@ -166,7 +166,7 @@ async function gravarPlanilha() {
   gravando = true; redesenhar();
   const certo = await pedir(async () => receber(await api("POST", `historico/importar?previdencia=${previdencia}`, arquivo)));
   gravando = false;
-  if (certo) { arquivo = resumo = aberto = null; banco = ano = ""; passo = "ver"; await carregar(); avisar("Histórico gravado"); }
+  if (certo) { arquivo = resumo = aberto = vista = null; banco = ""; passo = "ver"; await carregar(); avisar("Histórico gravado"); }
   redesenhar();
   if (certo) scrollTo(0, 0);
 }
@@ -261,7 +261,7 @@ async function gravarMes() {
   gravando = false;
   if (certo) {
     delete rascunhos[qual];
-    passo = "ver"; banco = ""; ano = dados.meses.slice(-12).includes(qual) ? "12" : qual.slice(0, 4); aberto = qual;
+    passo = "ver"; banco = ""; vista = dados.meses.slice(-12).includes(qual) ? null : [`${qual.slice(0, 4)}-01`, `${qual.slice(0, 4)}-12`]; aberto = qual;
     avisar(`${maiuscula(porExtenso(qual))}: saldos gravados`);
     await carregar(); // Hoje e Contas partem da abertura
   }
@@ -293,28 +293,68 @@ const acaoDoMes = (m) => (origem(m).estimado
 
 function janelaApagar() {
   janela({ titulo: "Apagar o histórico", campos: h("p", { class: "nota" }, "Todos os saldos mensais saem do app, inclusive os que você digitou. Não dá para desfazer. As contas ficam com o saldo de agora, e os lançamentos não mudam."),
-    excluir: { rotulo: "Apagar", acao: async () => { receber(await api("DELETE", "historico")); rascunhos = {}; aberto = null; banco = ano = ""; redesenhar(); await carregar(); avisar("Histórico apagado"); } } });
+    excluir: { rotulo: "Apagar", acao: async () => { receber(await api("DELETE", "historico")); rascunhos = {}; aberto = vista = null; banco = ""; redesenhar(); await carregar(); avisar("Histórico apagado"); } } });
 }
 
-/** Abas, anos e os meses que eles mostram. Servem para a página e para o mês a mês. */
-function periodo() {
-  const anos = [...new Set(dados.meses.map((m) => m.slice(0, 4)))];
+const MUITOS = 24; // acima disso, o gráfico mostra uma coluna por ano
+const fim = () => dados.meses.length - 1;
+const ultimos = (n) => [Math.max(0, fim() - n + 1), fim()];
+const igual = (x, y) => x[0] === y[0] && x[1] === y[1];
+/** O período à vista, como posições em dados.meses. */
+function trecho() {
+  if (!vista) return ultimos(12);
+  const a = dados.meses.findIndex((m) => m >= vista[0]), b = dados.meses.findLastIndex((m) => m <= vista[1]);
+  return a >= 0 && b >= a ? [a, b] : ultimos(12);
+}
+const verTrecho = (x) => { vista = igual(x, ultimos(12)) ? null : x.map((i) => dados.meses[i]); };
+const daParte = (p, m) => somar(escolhidos().map((b) => saldoDe(b, p, m))) ?? 0;
+
+/** Abas, a curva do tempo e os meses do período. Servem para a página e para o mês a mês. */
+function periodo(aoArrastar) {
   if (banco && !bancosDaAba().includes(banco)) banco = "";
-  if (ano !== "tudo" && !anos.includes(ano)) ano = "12";
-  const noPeriodo = ano === "12" ? dados.meses.slice(-12) : dados.meses.filter((m) => ano === "tudo" || m.startsWith(ano));
-  return { anos, noPeriodo, com: noPeriodo.filter((m) => saldoDoMes(m) !== null),
+  const [a, b] = trecho(), noPeriodo = dados.meses.slice(a, b + 1);
+  return { noPeriodo, com: noPeriodo.filter((m) => saldoDoMes(m) !== null),
     abas: escolha("O que mostrar", Object.entries(ABAS), parte, "parte", (v) => { parte = v; }),
-    escolhaDoAno: escolha("Período", [["12", "12 meses"], ["tudo", "Tudo"], ...anos.toReversed().map((a) => [a, a])], ano, "ano", (v) => { ano = v; aberto = null; }) };
+    tempo: dados.meses.length > 12 && tempo(aoArrastar) };
+}
+
+/** O histórico inteiro numa linha que segue o saldo, com o período pintado embaixo dela. */
+function tempo(aoArrastar) {
+  const agora = trecho(), tamanho = agora[1] - agora[0] + 1, curto = (m, ano = m.slice(0, 4)) => `${nomeDoMes(m).slice(0, 3)} ${ano}`;
+  const texto = ([a, b]) => `${curto(dados.meses[a])} a ${curto(dados.meses[b])}`, rotulo = h("b", { "aria-live": "polite" }, texto(agora));
+  const seta = (nome, desenho, passo, pode) => h("button", { class: "icon", "aria-label": nome, "data-foco": `tempo-${desenho}`, disabled: !pode, onclick: () => { verTrecho(andar(agora, passo)); redesenhar(); } }, icone(desenho));
+  const andar = ([a, b], d) => { const k = Math.min(Math.max(d, -a), fim() - b); return [a + k, b + k]; };
+  const atalhos = [["12", "12 meses", 12], ["24", "24 meses", 24], ["60", "5 anos", 60]].filter(([,, n]) => n < dados.meses.length).map(([v, nome, n]) => [v, nome, ultimos(n)]);
+  atalhos.push(["tudo", "Tudo", [0, fim()]]);
+  return h("div", { class: "tempo" },
+    h("div", { class: "fio" }, seta("Período anterior", "antes", -tamanho, agora[0] > 0),
+      curva({ totais: dados.meses.map(saldoDoMes), correntes: parte === "investimento" ? null : dados.meses.map((m) => daParte("corrente", m)), trecho: agora, andar, nome: (i) => porExtenso(dados.meses[i]),
+        arrastando: (x) => { verTrecho(x); rotulo.textContent = texto(x); aoArrastar?.(); }, pronto: (x) => { verTrecho(x); redesenhar(); } }),
+      seta("Período seguinte", "depois", tamanho, agora[1] < fim())),
+    h("p", {}, h("span", {}, curto(dados.meses[0], dados.meses[0].slice(2, 4))), rotulo, h("span", {}, curto(dados.meses.at(-1), dados.meses.at(-1).slice(2, 4)))),
+    escolha("Período", atalhos, atalhos.find(([,, x]) => igual(x, agora))?.[0], "periodo", (v) => verTrecho(atalhos.find(([k]) => k === v)[2])));
+}
+
+/** O que cada coluna mostra: um mês ou, em período longo, o último mês com saldo de cada ano. */
+function lugaresDo({ noPeriodo, com }) {
+  if (noPeriodo.length <= MUITOS) return noPeriodo.map((x) => [nomeCurto(x).slice(0, noPeriodo.length > 12 ? 1 : 3), tituloDe(x), com.includes(x) && x]);
+  return [...new Set(noPeriodo.map((x) => x.slice(0, 4)))].map((a) => {
+    const x = com.filter((c) => c.startsWith(a)).at(-1);
+    return [a.slice(2), x ? `${a}, ${nomeDoMes(x)}` : a, x];
+  });
+}
+/** O mês aberto, se ele tem coluna; senão, o último que tem. */
+const mesAberto = (lugares, { noPeriodo }) => { const x = lugares.map((l) => l[2]).filter(Boolean); return x.includes(aberto) ? aberto : x.at(-1) ?? noPeriodo.at(-1); };
+
+function alto(p) {
+  const lugares = lugaresDo(p);
+  return p.com.length ? colunas(mesAberto(lugares, p), lugares) : [h("p", { class: "apoio nota" }, "Sem saldo neste período."), todas()];
 }
 
 function ver() {
-  const { anos, noPeriodo, com, abas, escolhaDoAno } = periodo(), novo = somarMes(dados.meses.at(-1), 1);
-  const m = com.includes(aberto) ? aberto : com.at(-1) ?? noPeriodo.at(-1);
-  escolhaDoAno.classList.add("rola");
-  requestAnimationFrame(() => { // no celular a fileira rola: o ano escolhido fica à vista
-    const s = $("[aria-pressed=true]", escolhaDoAno);
-    escolhaDoAno.scrollLeft += s.getBoundingClientRect().left - escolhaDoAno.getBoundingClientRect().left - 24;
-  });
+  const grafico = h("div", {}), p = periodo(() => grafico.replaceChildren(...h("div", {}, alto(periodo())).childNodes)); // arrastando, só o gráfico acompanha; o resto muda ao soltar
+  const { com, abas } = p, m = mesAberto(lugaresDo(p), p), novo = somarMes(dados.meses.at(-1), 1);
+  grafico.append(...h("div", {}, alto(p)).childNodes);
   const resto = [com.length > 0 && numeros(com), principal(`Informar saldo de ${nomeDoMes(novo)}`, "informar", () => abrirMes(novo)),
     h("div", { class: "acoes" }, botao("Ver a tabela", "tabela", () => { pagina = 0; ir("tabela"); }), botao("Enviar outra planilha", "outra-planilha", () => ir("enviar")), botao("Apagar o histórico", "apagar", janelaApagar))];
   return [
@@ -322,7 +362,7 @@ function ver() {
       !pequena.matches && h("button", { "data-foco": "meses", onclick: () => { banco = ""; ir("meses"); } }, "Mês a mês"),
       h("button", { "data-foco": "nova-conta", onclick: () => janelaConta() }, "Incluir conta"))),
     h("div", { class: "cols lado historico" },
-      h("section", {}, abas, com.length ? colunas(m, noPeriodo, com, anos) : [h("p", { class: "apoio nota" }, "Sem saldo neste período."), todas()], escolhaDoAno, !pequena.matches && resto),
+      h("section", {}, abas, grafico, p.tempo, !pequena.matches && resto),
       h("section", {}, contasDoMes(m), foraDoHistorico(), pequena.matches && resto)),
   ];
 }
@@ -330,8 +370,8 @@ function ver() {
 /** Cada mês numa linha, com conta corrente, investimentos e total. No celular as colunas não cabem. */
 function meses() {
   if (pequena.matches) { passo = "ver"; return ver(); }
-  const { noPeriodo, abas, escolhaDoAno } = periodo();
-  return [faixa("Mês a mês", null, volta("Voltar", "ver")), h("div", { class: "largo historico" }, abas, escolhaDoAno,
+  const { noPeriodo, abas, tempo: curvaDoTempo } = periodo();
+  return [faixa("Mês a mês", null, volta("Voltar", "ver")), h("div", { class: "largo historico" }, abas, curvaDoTempo,
     parte === "tudo" && h("div", { class: "lc titulos nota", "aria-hidden": "true" }, ["Em R$", "Conta corrente", "Investimentos", "Total"].map((t, i) => h("span", { class: i && "n" }, t))),
     h("ul", { class: "linhas" }, noPeriodo.toReversed().map(umMes)))];
 }
@@ -346,20 +386,18 @@ function numeros(com) {
 
 const todas = () => banco && h("button", { class: "link", "data-foco": "todas", onclick: () => { banco = ""; redesenhar(); } }, "Ver todas as contas");
 
-function colunas(m, noPeriodo, com, anos) {
-  const teto = Math.max(1, ...com.map(saldoDoMes)), total = (p, x) => somar(escolhidos().map((b) => saldoDe(b, p, x))) ?? 0;
-  // uma coluna por mês; em "Tudo", uma por ano, com o último mês dele
-  const lugares = ano === "tudo" ? anos.map((a) => [a.slice(2), a, com.filter((x) => x.startsWith(a)).at(-1)]) : ano === "12" ? noPeriodo.map((x) => [nomeCurto(x).slice(0, 3), tituloDe(x), com.includes(x) && x]) : MESES.map((n, i) => [n.slice(0, 3), n, com.find((x) => +x.slice(5) === i + 1)]);
+function colunas(m, lugares) {
+  const teto = Math.max(1, ...lugares.map((l) => l[2] && saldoDoMes(l[2]) || 0)), porAno = trecho()[1] - trecho()[0] >= MUITOS, pula = Math.ceil(lugares.length / 12);
   const altura = (c) => ({ "--h": Math.max(0, c) / teto }), mudou = mudanca(m), { texto } = origem(m);
   return [
     h("div", { class: "mes-aberto" }, grande(saldoDoMes(m)),
       h("p", { class: "apoio" }, `${banco ? `${apelido(banco)}. ` : ""}Abertura de ${porExtenso(m)}${texto === "Da planilha" ? "" : `. ${texto}`}`),
       mudou !== null && h("p", { class: "apoio" }, mudou ? `${mudou > 0 ? "▲" : "▼"} ${num(Math.abs(mudou))} desde o mês anterior` : "Sem mudança desde o mês anterior"), todas()),
-    h("div", { class: "pes", role: "group", "aria-label": `Saldo na abertura de cada ${ano === "tudo" ? "ano" : "mês"}` }, lugares.map(([letra, nome, x]) => x
+    h("div", { class: `pes${lugares.length > 12 ? " muitas" : ""}`, role: "group", "aria-label": porAno ? "Último saldo de cada ano" : "Saldo na abertura de cada mês" }, lugares.map(([letra, nome, x], i) => [(lugares.length - 1 - i) % pula ? "\u00a0" : letra, nome, x]).map(([letra, nome, x]) => x
       ? h("button", { class: origem(x).estimado && "vago", "data-foco": `mes-${x}`, "aria-pressed": String(x === m), "aria-label": `${nome}: ${brl(saldoDoMes(x))}${origem(x).estimado ? ", estimado" : ""}`, onclick: () => { aberto = x; redesenhar(); } },
-        partesDaAba().toReversed().map((p) => total(p, x) > 0 && h("i", { class: p, vars: altura(total(p, x)) })), h("small", {}, letra))
+        partesDaAba().toReversed().map((p) => daParte(p, x) > 0 && h("i", { class: p, vars: altura(daParte(p, x)) })), h("small", {}, letra))
       : h("span", {}, h("small", {}, letra)))),
-    parte === "tudo" && h("div", { class: "par divisao" }, DUAS.map((p) => h("div", {}, h("span", {}, h("i", { class: p }), PARTES[p]), h("b", {}, num(total(p, m)))))),
+    parte === "tudo" && h("div", { class: "par divisao" }, DUAS.map((p) => h("div", {}, h("span", {}, h("i", { class: p }), PARTES[p]), h("b", {}, num(daParte(p, m)))))),
   ];
 }
 
