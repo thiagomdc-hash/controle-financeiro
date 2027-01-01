@@ -91,6 +91,7 @@ def test_juntar_com_a_conta_que_ja_existe_mostra_o_antes_e_o_depois(pagina):
         p.goto("/#contas")
         expect(p.locator(".mc").filter(has_text="Banco Azul")).to_contain_text("Agora: R$\u00a04.990,00")
         p.get_by_role("button", name="Editar: Banco Azul").click()
+        p.get_by_role("button", name="Detalhes: Conta corrente").click()
         expect(p.get_by_role("dialog")).to_contain_text(f"O saldo parte da abertura de {mes}")
 
 
@@ -145,6 +146,7 @@ def test_editar_e_ajustar_na_pagina_unica(pagina):
     expect(linha).not_to_contain_text("0001")
     p.get_by_role("button", name="Esconder os valores").click()
     p.get_by_role("button", name="Editar: Azul da casa").click()
+    j.get_by_role("button", name="Detalhes: Conta corrente").click()
     j.get_by_role("button", name="Ajustar saldo").click()
     ajuste = p.get_by_role("dialog", name="Ajustar saldo: Azul da casa")
     ajuste.get_by_label("Saldo em reais").fill("")
@@ -182,5 +184,9 @@ def test_editar_nome_agencia_e_numero(pagina):
     p.get_by_role("button", name="Esconder os valores").click()
     p.get_by_role("button", name="Editar: Azul da casa").click()
     expect(j.get_by_label("Agência")).to_have_value("0001")
-    j.get_by_label("Tipo").select_option(label="Carteira")
+    j.get_by_role("button", name="Detalhes: Conta corrente").click()
+    j.get_by_label("Tipo").select_option(label="Dinheiro em espécie")
+    j.get_by_role("button", name="Salvar").click()
+    expect(linha).to_contain_text("Dinheiro em espécie")
+    p.get_by_role("button", name="Editar: Azul da casa").click()
     expect(j.get_by_label("Agência")).to_be_hidden()

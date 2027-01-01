@@ -14,9 +14,9 @@ from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field, StrictBool, StrictInt
+from pydantic import BaseModel, Field, StrictBool, StrictInt, model_validator
 
-from . import backup, belvo, conexao, datas, exportar, historico, indicadores, investimentos, investimentos_simulados, login, pluggy, regras
+from . import backup, bancos, belvo, conexao, datas, exportar, historico, indicadores, investimentos, investimentos_simulados, login, pluggy, regras
 from .banco import conectar, migrar
 from .config import Config
 
@@ -35,6 +35,7 @@ class DadosLancamento(BaseModel):
     conta_id: Id
     destino_id: Id | None = None
     categoria_id: Id | None = None
+    terceiro: str | None = Field(None, max_length=300)
 
 
 class NovoLancamento(DadosLancamento):
@@ -47,7 +48,77 @@ class SoData(BaseModel):
     data: str
 
 
-class DadosConta(BaseModel):
+class Marca(BaseModel):
+    cor: str = Field(max_length=20)
+    letras: str = Field(max_length=10)
+
+
+class Cadastro(BaseModel):
+    """Quem é a conta. Campo que não veio fica como estava."""
+    titular: str | None = Field(None, max_length=200)
+    instituicao: str | None = Field(None, max_length=200)
+    apelido: str | None = Field(None, max_length=200)
+    sem_dados: StrictBool | None = None
+    imagem: str | None = Field(None, max_length=150_000)
+    marcas: dict[str, Marca] | None = Field(None, max_length=50)
+
+
+class Tipo(BaseModel):
+    tipo: Literal["corrente", "carteira", "poupanca", "investimento"]
+    saldo: StrictInt
+
+
+class NovoCadastro(Cadastro):
+    """Conta nova, com um saldo para cada tipo marcado."""
+    nome: str = Field("", max_length=300)
+    agencia: str | None = Field(None, max_length=100)
+    numero: str | None = Field(None, max_length=100)
+    data_inicial: str
+    tipos: list[Tipo] = Field(max_length=4)
+
+
+class MudancaDeTipos(BaseModel):
+    novos: list[Tipo] | None = Field(None, max_length=3)
+    tirar: list[Literal["corrente", "poupanca", "investimento"]] | None = Field(None, max_length=3)
+    data_inicial: str | None = None
+
+
+class Ponta(BaseModel):
+    """Uma conta do app, com outro tipo se for o caso, ou uma parte de um banco do histórico."""
+    conta_id: Id | None = None
+    tipo: Literal["corrente", "poupanca", "investimento"] | None = None
+    banco: str | None = Field(None, min_length=1, max_length=historico.NOME_MAXIMO)
+    parte: Literal["corrente", "investimento"] | None = None
+
+    @model_validator(mode="after")
+    def completa(self):
+        if self.conta_id is None and not (self.banco and self.parte):
+            raise ValueError("Escolha a conta.")
+        return self
+
+
+class DadosTransferencia(BaseModel):
+    """Vai para uma conta da pessoa ou para a de um terceiro, nunca as duas coisas."""
+    de: Ponta
+    para: Ponta | None = None
+    terceiro: str | None = Field(None, max_length=300)
+    categoria_id: Id | None = None
+    valor: StrictInt
+    data: str
+    descricao: str = Field("", max_length=300)
+
+    @model_validator(mode="after")
+    def um_destino(self):
+        if (self.para is None) == (self.terceiro is None):
+            raise ValueError("Escolha para onde vai o dinheiro.")
+        return self
+
+
+class Transferencia(DadosTransferencia):
+    pedido: Codigo
+
+
+class DadosConta(Cadastro):
     nome: str = Field(max_length=300)
     tipo: Literal["corrente", "carteira", "poupanca", "investimento"]
     dia_a_dia: StrictBool
@@ -114,28 +185,20 @@ class BancosDoHistorico(BaseModel):
     bancos: list[BancoDoHistorico] = Field(min_length=1, max_length=200)
 
 
-class Marca(BaseModel):
-    cor: str = Field(max_length=20)
-    letras: str = Field(max_length=10)
-
-
-class DadosDoBanco(BaseModel):
+class DadosDoBanco(Cadastro, MudancaDeTipos):
     banco: str = Field(min_length=1, max_length=historico.NOME_MAXIMO)
     nome: str = Field(max_length=200)
     agencia: str = Field(max_length=60)
     numero: str = Field(max_length=60)
-    titular: str | None = Field(None, max_length=200)
     mudancas: list[str] | None = Field(None, max_length=100)
-    marcas: dict[str, Marca] | None = Field(None, max_length=50)
 
 
-class Ficha(BaseModel):
+class Ficha(Cadastro, MudancaDeTipos):
     nome: str = Field(max_length=200)
     titular: str = Field(max_length=200)
     agencia: str = Field(max_length=60)
     numero: str = Field(max_length=60)
     mudancas: list[str] = Field(max_length=100)
-    marcas: dict[str, Marca] | None = Field(None, max_length=50)
 
 
 class SoBanco(BaseModel):
@@ -161,6 +224,7 @@ def manutencao(config: Config) -> None:
 
 def criar_app(config: Config) -> FastAPI:
     migrar(config.banco, config.copias)
+    bancos.carregar(config.pasta)
 
     @asynccontextmanager
     async def vida(_):
@@ -180,6 +244,14 @@ def criar_app(config: Config) -> FastAPI:
                     log.exception("A busca dos indicadores falhou")
                 await asyncio.sleep(60)  # cada fonte tem o próprio intervalo; aqui só se confere o que venceu
 
+        async def buscar_bancos():
+            while True:
+                try:
+                    await asyncio.to_thread(bancos.atualizar, config.pasta)
+                except Exception as e:
+                    log.warning("A lista de bancos não se atualizou (%s). Vale a que já existe.", type(e).__name__)
+                await asyncio.sleep(3600)
+
         async def buscar_investimentos():
             while True:
                 try:
@@ -191,6 +263,7 @@ def criar_app(config: Config) -> FastAPI:
         tarefas = [asyncio.create_task(repetir())]
         if config.indicadores:
             tarefas.append(asyncio.create_task(buscar_indicadores()))
+            tarefas.append(asyncio.create_task(buscar_bancos()))
         if conexao.disponivel(config):
             tarefas.append(asyncio.create_task(buscar_investimentos()))
         yield
@@ -219,7 +292,7 @@ def criar_app(config: Config) -> FastAPI:
         r.headers["Referrer-Policy"] = "same-origin"
         if config.seguro:
             r.headers["Strict-Transport-Security"] = "max-age=31536000"
-        r.headers["Cache-Control"] = "no-store" if request.url.path.startswith(("/api", "/entrar")) else "no-cache"
+        r.headers["Cache-Control"] = "no-store" if request.url.path.startswith(("/api", "/entrar")) else "max-age=86400" if request.url.path.startswith("/bancos/") and r.status_code == 200 else "no-cache"
         return r
 
     @app.exception_handler(regras.Recusa)
@@ -333,7 +406,7 @@ def criar_app(config: Config) -> FastAPI:
                     categorias=regras.listar_categorias(con, u["id"]), cores=regras.CORES, resumo=regras.resumo(con, u["id"], hoje[:7]),
                     previstos=regras.listar_lancamentos(con, u["id"], situacao="previsto", limite=6),
                     ultimos=regras.listar_lancamentos(con, u["id"], situacao="realizado", limite=6)["itens"],
-                    investimentos=investimentos.gravados(con, u["id"]), abertura=historico.para_hoje(con, u["id"]),
+                    investimentos=investimentos.gravados(con, u["id"]), abertura=historico.para_hoje(con, u["id"]), partes_livres=historico.partes_livres(con, u["id"]),
                     ultima_copia=copia.stem.removeprefix("diaria-") if copia else None)
 
     @app.get("/api/lancamentos")
@@ -373,9 +446,30 @@ def criar_app(config: Config) -> FastAPI:
     def criar_conta(con: Con, u: Usuario, d: DadosConta):
         return regras.criar_conta(con, u["id"], d.model_dump())
 
+    @app.post("/api/cadastros")
+    def incluir_cadastro(con: Con, u: Usuario, d: NovoCadastro):
+        return historico.incluir(con, u["id"], d.model_dump())
+
+    @app.post("/api/transferencias")
+    def transferir(con: Con, u: Usuario, d: Transferencia):
+        return historico.transferir(con, u["id"], d.model_dump())
+
+    @app.put("/api/transferencias/{id}")
+    def editar_transferencia(con: Con, u: Usuario, id: Id, d: DadosTransferencia):
+        return historico.editar_transferencia(con, u["id"], id, d.model_dump())
+
     @app.put("/api/contas/{id}")
     def editar_conta(con: Con, u: Usuario, id: Id, d: DadosConta):
         return regras.editar_conta(con, u["id"], id, d.model_dump())
+
+    @app.get("/api/bancos")
+    def listar_bancos(u: Usuario):
+        return bancos.listar()
+
+    @app.get("/bancos/{id}.png")
+    def icone_do_banco(id: str):  # são ícones públicos, sem nada da pessoa
+        imagem = bancos.icone(id)
+        return Response(imagem, media_type="image/png") if imagem else erro("Ícone não encontrado.", 404)
 
     @app.put("/api/contas/{id}/ficha")
     def editar_ficha(con: Con, u: Usuario, id: Id, d: Ficha):
@@ -534,7 +628,7 @@ def criar_app(config: Config) -> FastAPI:
     arquivos = sorted(p for p in WEB.rglob("*") if p.is_file() and p.name != "sw.js")
     resumo = hashlib.sha256(config.nome.encode())
     # A versão muda com qualquer arquivo do app, até os que só rodam no servidor. A data é a do arquivo mais novo.
-    fontes = arquivos + [WEB / "sw.js"] + sorted(p for p in Path(__file__).parent.rglob("*") if p.suffix in (".py", ".sql"))
+    fontes = arquivos + [WEB / "sw.js"] + sorted(p for p in Path(__file__).parent.rglob("*") if p.suffix in (".py", ".sql", ".zip"))
     for p in fontes:
         resumo.update(p.read_bytes())
     codigo = resumo.hexdigest()[:12]

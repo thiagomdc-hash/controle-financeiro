@@ -4,7 +4,7 @@ import sqlite3
 import uuid
 from datetime import date, timedelta
 
-from . import datas
+from . import bancos, datas
 from .banco import gravar, normalizar
 
 VALOR_MAXIMO = 99_999_999_999  # R$ 999.999.999,99
@@ -29,6 +29,11 @@ def _centavos(valor, minimo=-VALOR_MAXIMO) -> int:
     if type(valor) is not int or not minimo <= valor <= VALOR_MAXIMO:
         raise Recusa("Digite um valor maior que zero e menor que R$ 1 bilhão." if minimo > 0 else "Esse valor é grande demais.")
     return valor
+
+
+def reais(centavos: int) -> str:
+    texto = f"{abs(centavos) / 100:,.2f}".translate(str.maketrans(",.", ".,"))
+    return f"{'-' if centavos < 0 else ''}R$ {texto}"
 
 
 def _data(texto: str) -> str:
@@ -57,15 +62,26 @@ def _buscar(con, tabela: str, usuario: int, id_, nome: str) -> sqlite3.Row:
 
 # ---------- contas ----------
 
+TIPOS = {"corrente": "Conta corrente", "poupanca": "Poupança", "investimento": "Investimento", "carteira": "Dinheiro em espécie"}
+DO_DIA = ("corrente", "carteira")
+
+
+def nome_sql(c: str, sempre: str = "0") -> str:
+    """O nome da conta e, quando pode haver dúvida, qual dos tipos dela é. `sempre`: condição em que o tipo aparece de todo jeito."""
+    tipos = " ".join(f"WHEN '{t}' THEN ': {n}'" for t, n in TIPOS.items() if t != "carteira")
+    return f"""{c}.nome || CASE WHEN {sempre} OR ({c}.banco IS NOT NULL AND {c}.tipo='investimento') OR EXISTS (SELECT 1 FROM contas g WHERE g.usuario_id={c}.usuario_id AND g.grupo={c}.grupo AND g.id<>{c}.id
+        AND (g.arquivada_em IS NULL OR {c}.arquivada_em IS NOT NULL)) THEN CASE {c}.tipo {tipos} ELSE '' END ELSE '' END"""
+
+
 def _contas(con, usuario, filtro="", *valores) -> list[dict]:
     """Conta ligada a um banco do histórico parte da última abertura do mês que já chegou. As outras, do saldo inicial."""
     return [_conta_publica(c) for c in con.execute(f"""
-        SELECT c.*, a.saldo AS abertura_saldo, coalesce(a.saldo, c.saldo_inicial) + coalesce((SELECT sum(l.valor) FROM lancamentos l
+        SELECT c.*, {nome_sql("c")} AS nome_completo, a.saldo AS abertura_saldo, coalesce(a.saldo, c.saldo_inicial) + coalesce((SELECT sum(l.valor) FROM lancamentos l
             WHERE l.usuario_id=c.usuario_id AND l.conta_id=c.id AND l.situacao='realizado' AND l.excluido_em IS NULL
             AND l.data >= coalesce(c.abertura_mes || '-01', '')), 0) AS saldo
-        FROM (SELECT *, (SELECT max(mes) FROM saldos_mensais s WHERE s.usuario_id=contas.usuario_id AND s.banco=contas.banco AND s.parte='corrente'
+        FROM (SELECT *, (SELECT max(mes) FROM saldos_mensais s WHERE s.usuario_id=contas.usuario_id AND s.banco=contas.banco AND s.parte=contas.parte
                 AND s.origem<>'estimado' AND s.mes<=? AND s.mes || '-01'>=contas.data_inicial) AS abertura_mes FROM contas) c
-        LEFT JOIN saldos_mensais a ON a.usuario_id=c.usuario_id AND a.banco=c.banco AND a.parte='corrente' AND a.mes=c.abertura_mes
+        LEFT JOIN saldos_mensais a ON a.usuario_id=c.usuario_id AND a.banco=c.banco AND a.parte=c.parte AND a.mes=c.abertura_mes
         WHERE c.usuario_id=? {filtro} ORDER BY c.dia_a_dia DESC, c.id""", (datas.hoje().isoformat()[:7], usuario, *valores))]
 
 
@@ -82,7 +98,8 @@ def _conta_por_id(con, usuario, id_) -> dict:
 
 def ficha(c) -> dict:
     """Titular e situação, iguais na conta do app e no banco que só existe no histórico."""
-    return dict(titular=c["titular"], mudancas=[m for m in c["mudancas"].split(",") if m], continua=c["continua"])
+    return dict(titular=c["titular"], mudancas=[m for m in c["mudancas"].split(",") if m], continua=c["continua"],
+                instituicao=c["instituicao"], apelido=c["apelido"], sem_dados=bool(c["sem_dados"]))
 
 
 def ativa_em(mudancas: list[str], dia: str) -> bool:
@@ -95,6 +112,66 @@ def _titular(texto: str) -> str:
     if len(texto) > 60:
         raise Recusa("Escreva o titular com até 60 letras.")
     return texto
+
+
+def identificar(d: dict, atual: dict | None = None) -> dict:
+    """Banco, apelido e titular formam o nome da conta. Sem banco, vale o nome escrito. Campo que não veio fica como estava."""
+    atual = atual or {}
+    titular = atual.get("titular") if d.get("titular") is None else _titular(d["titular"])
+    novo = d.get("instituicao") is not None
+    instituicao, apelido = (d["instituicao"], d.get("apelido") or "") if novo else (atual.get("instituicao"), atual.get("apelido") or "")
+    instituicao, apelido = instituicao and " ".join(instituicao.split()), " ".join(apelido.split())
+    if len(apelido) > 60 or len(instituicao or "") > 60:
+        raise Recusa("Escreva o banco e o apelido com até 60 letras cada um.")
+    if d.get("tipo") == "carteira":
+        instituicao = instituicao and ""
+    if instituicao:
+        instituicao = bancos.achar(instituicao)
+        nome = ", ".join(p for p in (bancos.nome(instituicao), apelido, titular) if p)
+        return dict(nome=nome, instituicao=instituicao, apelido=apelido, titular=titular)
+    escrito = apelido if novo and apelido else d["nome"]
+    if novo and not escrito.strip():
+        raise Recusa("Escolha o banco ou dê um nome para a conta.")
+    return dict(nome=_nome(escrito), instituicao=instituicao, apelido="", titular=titular)
+
+
+def repetida(quem: dict) -> Recusa:
+    if not quem["instituicao"]:
+        return Recusa("Já existe uma conta com esse nome.", 409)
+    if quem["titular"]:
+        return Recusa(f"{quem['titular']} já tem uma conta neste banco. Dê um apelido para diferenciar.", 409)
+    return Recusa("Já existe uma conta neste banco sem titular. Escolha o titular ou dê um apelido.", 409)
+
+
+CORES_DA_MARCA = ("dourado", "verde", "azul", "terra", "lilas", "agua", "bege", "cinza")
+
+
+def marcas(con, usuario: int) -> dict[str, dict]:
+    """O marcador de cada titular: uma cor e até 2 letras."""
+    return {m["titular"]: dict(cor=m["cor"], letras=m["letras"]) for m in con.execute("SELECT * FROM marcas_do_titular WHERE usuario_id = ? ORDER BY titular", (usuario,))}
+
+
+def gravar_marcas(con, usuario: int, novas: dict[str, dict] | None) -> None:
+    for quem, m in (novas or {}).items():
+        quem, letras = _titular(quem), m["letras"].strip().upper()
+        if not quem or m["cor"] not in CORES_DA_MARCA or not 1 <= len(letras) <= 2:
+            raise Recusa("Escolha uma cor da lista e até 2 letras para o marcador.")
+        con.execute("INSERT OR REPLACE INTO marcas_do_titular (usuario_id, titular, cor, letras) VALUES (?,?,?,?)", (usuario, quem, m["cor"], letras))
+
+
+def imagens(con, usuario: int) -> dict[str, str]:
+    """Ícones que a pessoa enviou, por banco."""
+    return dict(con.execute("SELECT instituicao, imagem FROM imagens_dos_bancos WHERE usuario_id = ? ORDER BY instituicao", (usuario,)).fetchall())
+
+
+def gravar_imagem(con, usuario: int, instituicao: str | None, imagem: str | None) -> None:
+    if not imagem or not instituicao:
+        return
+    try:
+        bancos.conferir_imagem(imagem)
+    except ValueError:
+        raise Recusa("Não deu para usar essa imagem. Escolha outra.")
+    con.execute("INSERT OR REPLACE INTO imagens_dos_bancos (usuario_id, instituicao, imagem) VALUES (?,?,?)", (usuario, instituicao, imagem))
 
 
 def _mudancas(lista: list[str], inicio: str) -> str:
@@ -112,7 +189,7 @@ def _mudancas(lista: list[str], inicio: str) -> str:
 
 
 def _conta_publica(c) -> dict:
-    return {k: c[k] for k in ("id", "nome", "tipo", "saldo_inicial", "data_inicial", "saldo", "agencia", "numero")} | ficha(c) | {
+    return dict(nome=c["nome_completo"], titulo=c["nome"], grupo=c["grupo"] or c["id"], parte=c["parte"]) | {k: c[k] for k in ("id", "tipo", "saldo_inicial", "data_inicial", "saldo", "agencia", "numero")} | ficha(c) | {
         "dia_a_dia": bool(c["dia_a_dia"]), "arquivada": bool(c["arquivada_em"]),
         "ja_conectada": None if c["ja_conectada"] is None else bool(c["ja_conectada"]), "banco": c["banco"],
         "abertura": c["abertura_mes"] and dict(mes=c["abertura_mes"], saldo=c["abertura_saldo"])}
@@ -122,15 +199,26 @@ def listar_contas(con, usuario, arquivadas=False) -> list[dict]:
     return _contas(con, usuario, "" if arquivadas else "AND c.arquivada_em IS NULL")
 
 
-def _validar_conta(con, usuario, d, id_=None) -> tuple:
-    nome = _nome(d["nome"])
-    if con.execute("SELECT 1 FROM contas WHERE usuario_id=? AND arquivada_em IS NULL AND id IS NOT ? AND normalizar(nome)=?",
-                   (usuario, id_, normalizar(nome))).fetchone():
-        raise Recusa("Já existe uma conta com esse nome.", 409)
+def do_grupo(con, usuario, grupo, arquivadas=False) -> list[dict]:
+    """Os tipos que a mesma conta tem no banco."""
+    return [c for c in listar_contas(con, usuario, arquivadas) if c["grupo"] == grupo]
+
+
+def _validar_conta(con, usuario, d, atual=None, grupo=None) -> tuple[dict, tuple]:
+    grupo = atual["grupo"] if atual else grupo
+    quem = identificar(d, atual)
+    if con.execute("SELECT 1 FROM contas WHERE usuario_id=? AND arquivada_em IS NULL AND coalesce(grupo,id) IS NOT ? AND normalizar(nome)=?",
+                   (usuario, grupo, normalizar(quem["nome"]))).fetchone():
+        raise repetida(quem)
+    outros = {c["tipo"] for c in do_grupo(con, usuario, grupo) if not atual or c["id"] != atual["id"]}
+    if d["tipo"] in outros:
+        raise Recusa(f"Esta conta já tem {TIPOS[d['tipo']]}.", 409)
+    if outros and "carteira" in outros | {d["tipo"]}:
+        raise Recusa("Dinheiro em espécie não fica dentro de uma conta de banco.")
     inicio = _data(d["data_inicial"])
     if inicio > datas.hoje().isoformat():
         raise Recusa("A data do saldo inicial não pode ser no futuro.")
-    return nome, d["tipo"], int(d["dia_a_dia"]), _centavos(d["saldo_inicial"]), inicio
+    return quem, (d["tipo"], int(d["dia_a_dia"]), _centavos(d["saldo_inicial"]), inicio)
 
 
 def numero_no_banco(texto: str) -> str:
@@ -140,32 +228,55 @@ def numero_no_banco(texto: str) -> str:
     return texto
 
 
-def _dados_do_banco(con, usuario, id_, d) -> None:
-    """Agência e número são opcionais. Campo que não veio fica como estava; carteira não tem nenhum dos dois."""
-    for campo in ("agencia", "numero"):
-        texto = "" if d["tipo"] == "carteira" else d.get(campo)
-        if texto is None:
-            continue
-        con.execute(f"UPDATE contas SET {campo}=? WHERE usuario_id=? AND id=?", (numero_no_banco(texto), usuario, id_))
+def dados_de_agencia(d: dict, atual: dict, tipo: str = "") -> dict:
+    """Agência e número são opcionais. Campo que não veio fica como estava; carteira e conta marcada como N/A não têm nenhum dos dois."""
+    sem = atual["sem_dados"] if d.get("sem_dados") is None else d["sem_dados"]
+    if tipo == "carteira" or sem:
+        return dict(agencia="", numero="", sem_dados=bool(sem) and tipo != "carteira")
+    return {k: atual[k] if d.get(k) is None else numero_no_banco(d[k]) for k in ("agencia", "numero")} | dict(sem_dados=False)
 
 
-def criar_conta(con, usuario, d) -> dict:
+def gravar_cadastro(con, usuario, id_, quem: dict, d: dict, tipo: str) -> None:
+    """Quem é a conta: nome, banco, apelido, titular, agência e número, com o marcador e o ícone enviados junto."""
+    c = _conta_por_id(con, usuario, id_)
+    novo = quem | dados_de_agencia(d, c, tipo)  # vale para todos os tipos da conta
+    con.execute(f"UPDATE contas SET {', '.join(f'{k}=?' for k in novo)} WHERE usuario_id=? AND coalesce(grupo,id)=?", (*novo.values(), usuario, c["grupo"]))
+    gravar_marcas(con, usuario, d.get("marcas"))
+    gravar_imagem(con, usuario, quem["instituicao"], d.get("imagem"))
+
+
+def criar_conta(con, usuario, d, grupo=None) -> dict:
     with gravar(con):
-        id_ = con.execute("INSERT INTO contas (nome,tipo,dia_a_dia,saldo_inicial,data_inicial,usuario_id) VALUES (?,?,?,?,?,?)",
-                          (*_validar_conta(con, usuario, d), usuario)).lastrowid
-        _dados_do_banco(con, usuario, id_, d)
+        quem, campos = _validar_conta(con, usuario, d, grupo=grupo)
+        id_ = con.execute("INSERT INTO contas (nome,tipo,dia_a_dia,saldo_inicial,data_inicial,usuario_id,mudancas,continua) VALUES (?,?,?,?,?,?,?,?)",
+                          (quem["nome"], *campos, usuario, ",".join(d.get("mudancas") or []), d.get("continua") or "")).lastrowid
+        con.execute("UPDATE contas SET grupo=coalesce(?,id) WHERE usuario_id=? AND id=?", (grupo, usuario, id_))
+        gravar_cadastro(con, usuario, id_, quem, d, d["tipo"])
     return _conta_por_id(con, usuario, id_)
+
+
+def criar_cadastro(con, usuario, d) -> list[dict]:
+    """Uma conta com todos os tipos marcados, cada um com o saldo dele."""
+    tipos = [t["tipo"] for t in d["tipos"]]
+    if not tipos:
+        raise Recusa("Marque pelo menos um tipo.")
+    grupo = None
+    with gravar(con):
+        for t in d["tipos"]:
+            corpo = d | dict(tipo=t["tipo"], saldo_inicial=t["saldo"], dia_a_dia=t["tipo"] in DO_DIA)
+            grupo = criar_conta(con, usuario, corpo, grupo)["grupo"]
+    return do_grupo(con, usuario, grupo)
 
 
 def editar_conta(con, usuario, id_, d) -> dict:
     with gravar(con):
         _conta_ativa(con, usuario, id_)
-        campos = _validar_conta(con, usuario, d, id_)
+        quem, campos = _validar_conta(con, usuario, d, _conta_por_id(con, usuario, id_))
         if con.execute("SELECT 1 FROM lancamentos WHERE usuario_id=? AND conta_id=? AND data<?", (usuario, id_, campos[-1])).fetchone():
             raise Recusa("Há lançamentos antes dessa data. Escolha uma data anterior a eles.")
-        con.execute("UPDATE contas SET nome=?,tipo=?,dia_a_dia=?,saldo_inicial=?,data_inicial=? WHERE usuario_id=? AND id=?",
+        con.execute("UPDATE contas SET tipo=?,dia_a_dia=?,saldo_inicial=?,data_inicial=? WHERE usuario_id=? AND id=?",
                     (*campos, usuario, id_))
-        _dados_do_banco(con, usuario, id_, d)
+        gravar_cadastro(con, usuario, id_, quem, d, d["tipo"])
         con.execute("UPDATE contas SET ja_conectada=NULL WHERE usuario_id=? AND id=? AND tipo<>'investimento'", (usuario, id_))
     return _conta_por_id(con, usuario, id_)
 
@@ -179,19 +290,36 @@ def marcar_conectada(con, usuario, id_, ja_conectada: bool) -> dict:
     return _conta_por_id(con, usuario, id_)
 
 
+def _arquivar(con, usuario, c: dict) -> None:
+    if c["saldo"]:
+        raise Recusa(f"Para arquivar, o saldo precisa ser zero{'' if c['nome'] == c['titulo'] else ' em ' + TIPOS[c['tipo']]}. Transfira ou ajuste o saldo antes.")
+    if con.execute("SELECT 1 FROM lancamentos WHERE usuario_id=? AND conta_id=? AND situacao='previsto' AND excluido_em IS NULL", (usuario, c["id"])).fetchone():
+        raise Recusa("Esta conta tem lançamentos previstos. Confirme ou exclua antes de arquivar.")
+    con.execute("UPDATE contas SET arquivada_em=? WHERE usuario_id=? AND id=?", (datas.hoje().isoformat(), usuario, c["id"]))
+
+
+def _reativar(con, usuario, c: dict) -> None:
+    _validar_conta(con, usuario, c | dict(nome=c["titulo"]), c)
+    con.execute("UPDATE contas SET arquivada_em=NULL WHERE usuario_id=? AND id=?", (usuario, c["id"]))
+
+
 def arquivar_conta(con, usuario, id_, arquivar: bool) -> dict:
+    """A conta vai e volta inteira, com todos os tipos. Um tipo tirado antes só volta se a pessoa pedir."""
     with gravar(con):
-        c = _buscar(con, "contas", usuario, id_, "Conta")
+        linha = _buscar(con, "contas", usuario, id_, "Conta")
+        c = _conta_por_id(con, usuario, id_)
+        ativas = do_grupo(con, usuario, c["grupo"])
         if arquivar:
-            if _conta_por_id(con, usuario, id_)["saldo"]:
-                raise Recusa("Para arquivar, o saldo precisa ser zero. Transfira ou ajuste o saldo antes.")
-            if con.execute("SELECT 1 FROM lancamentos WHERE usuario_id=? AND conta_id=? AND situacao='previsto' AND excluido_em IS NULL",
-                           (usuario, id_)).fetchone():
-                raise Recusa("Esta conta tem lançamentos previstos. Confirme ou exclua antes de arquivar.")
-        else:
-            _validar_conta(con, usuario, dict(c), id_)
-        con.execute("UPDATE contas SET arquivada_em=? WHERE usuario_id=? AND id=?",
-                    (datas.hoje().isoformat() if arquivar else None, usuario, id_))
+            for x in ativas if not c["arquivada"] else []:
+                _arquivar(con, usuario, x)
+        elif c["arquivada"]:
+            _reativar(con, usuario, c)
+            juntas = con.execute("SELECT id FROM contas WHERE usuario_id=? AND grupo=? AND arquivada_em=? AND id<>? ORDER BY id DESC",
+                                 (usuario, c["grupo"], linha["arquivada_em"], id_)).fetchall()
+            for outra, in juntas if not ativas else []:
+                x = _conta_por_id(con, usuario, outra)
+                if x["tipo"] not in {y["tipo"] for y in do_grupo(con, usuario, c["grupo"])}:
+                    _reativar(con, usuario, x)
     return _conta_por_id(con, usuario, id_)
 
 
@@ -294,6 +422,24 @@ def _validar_lancamento(con, usuario, tipo, d, categoria_atual=None) -> tuple[in
     return valor, data, descricao
 
 
+def _continua_em_hoje(con, usuario, destino) -> None:
+    """Dinheiro que vai para uma conta corrente segue no saldo do dia a dia. Quem ainda não escolheu o que entra em Hoje continua escolhendo."""
+    con.execute("""UPDATE contas SET dia_a_dia=1 WHERE usuario_id=? AND id=? AND tipo='corrente'
+        AND EXISTS (SELECT 1 FROM contas d WHERE d.usuario_id=contas.usuario_id AND d.dia_a_dia=1 AND d.arquivada_em IS NULL)""", (usuario, destino))
+
+
+def _terceiro(d, tipo: str) -> str | None:
+    """Quem recebeu, quando o dinheiro foi para a conta de outra pessoa. None: o pedido não fala disso."""
+    if d.get("terceiro") is None:
+        return None
+    quem = " ".join(d["terceiro"].split())
+    if tipo != "gasto":
+        raise Recusa("Conta de terceiro vale só para dinheiro que sai.")
+    if not 1 <= len(quem) <= 60:
+        raise Recusa("Escreva para quem foi enviado, com até 60 letras.")
+    return quem
+
+
 def criar_lancamento(con, usuario, d) -> dict:
     tipo = d["tipo"]
     if tipo not in ("gasto", "receita", "transferencia"):
@@ -308,9 +454,14 @@ def criar_lancamento(con, usuario, d) -> dict:
                 codigo = uuid.uuid4().hex
                 id_ = _inserir(con, usuario, d["conta_id"], tipo, -valor, *comum, transferencia=codigo, pedido=d["pedido"])
                 _inserir(con, usuario, d["destino_id"], tipo, valor, *comum, transferencia=codigo)
+                if situacao == "realizado":
+                    _continua_em_hoje(con, usuario, d["destino_id"])
             else:
+                terceiro = _terceiro(d, tipo)
                 id_ = _inserir(con, usuario, d["conta_id"], tipo, valor if tipo == "receita" else -valor, *comum,
                                categoria=d["categoria_id"], pedido=d["pedido"])
+                if terceiro:
+                    con.execute("UPDATE lancamentos SET terceiro=? WHERE usuario_id=? AND id=?", (terceiro, usuario, id_))
     return _lancamento_por_id(con, usuario, id_)
 
 
@@ -341,10 +492,14 @@ def editar_lancamento(con, usuario, id_, d) -> dict:
             raise Recusa("Ajuste não pode ser editado. Exclua e ajuste o saldo de novo.")
         valor, data, descricao = _validar_lancamento(con, usuario, tipo, d, pontas[0]["categoria_id"])
         situacao = "previsto" if data > datas.hoje().isoformat() else pontas[0]["situacao"]
+        if terceiro := _terceiro(d, tipo):
+            _mudar(con, usuario, pontas, "terceiro=?", terceiro)
         _mudar(con, usuario, pontas, "data=?, situacao=?, descricao=?, categoria_id=?", data, situacao, descricao, d["categoria_id"])
         _mudar(con, usuario, pontas[:1], "conta_id=?, valor=?", d["conta_id"], valor if tipo == "receita" else -valor)
         if tipo == "transferencia":
             _mudar(con, usuario, pontas[1:], "conta_id=?, valor=?", d["destino_id"], valor)
+            if situacao == "realizado":
+                _continua_em_hoje(con, usuario, d["destino_id"])
     return _lancamento_por_id(con, usuario, id_)
 
 
@@ -353,6 +508,8 @@ def confirmar_lancamento(con, usuario, id_) -> dict:
     with gravar(con):
         pontas = _pontas(con, usuario, id_)
         _mudar(con, usuario, pontas, "situacao='realizado', data=min(data, ?)", datas.hoje().isoformat())
+        if pontas[0]["tipo"] == "transferencia":
+            _continua_em_hoje(con, usuario, pontas[1]["conta_id"])
     return _lancamento_por_id(con, usuario, id_)
 
 
@@ -386,8 +543,12 @@ def limpar_excluidos(con) -> None:
     con.execute("DELETE FROM lancamentos WHERE excluido_em < ?", (limite,))
 
 
-_CONSULTA = """SELECT l.id, l.tipo, l.valor, l.data, l.situacao, l.descricao, l.conta_id, c.nome AS conta,
-  l.categoria_id, k.nome AS categoria, k.cor AS cor, o.conta_id AS outra_conta_id, oc.nome AS outra_conta
+DE_TRANSFERENCIA = "l.tipo='transferencia'"
+_CONSULTA = f"""SELECT l.id, l.tipo, l.valor, l.data, l.situacao, l.descricao, l.terceiro, l.conta_id, {nome_sql("c", DE_TRANSFERENCIA)} AS conta,
+  l.categoria_id, k.nome AS categoria, k.cor AS cor, o.conta_id AS outra_conta_id, {nome_sql("oc", DE_TRANSFERENCIA)} AS outra_conta,
+  CASE WHEN l.tipo<>'transferencia' THEN NULL
+    WHEN (CASE WHEN l.valor<0 THEN oc.tipo ELSE c.tipo END)='investimento' AND (CASE WHEN l.valor<0 THEN c.tipo ELSE oc.tipo END)<>'investimento' THEN 'aporte'
+    WHEN (CASE WHEN l.valor<0 THEN c.tipo ELSE oc.tipo END)='investimento' AND (CASE WHEN l.valor<0 THEN oc.tipo ELSE c.tipo END)<>'investimento' THEN 'resgate' END AS movimento
   FROM lancamentos l JOIN contas c ON c.id=l.conta_id
   LEFT JOIN categorias k ON k.id=l.categoria_id
   LEFT JOIN lancamentos o ON o.transferencia_id=l.transferencia_id AND o.id<>l.id
@@ -420,7 +581,7 @@ def listar_lancamentos(con, usuario, mes=None, conta=None, categoria=None, busca
         sql += "AND l.situacao=? "
         valores.append(situacao)
     if normalizar(busca):
-        sql += "AND instr(normalizar(l.descricao), ?) > 0 "
+        sql += "AND instr(normalizar(l.descricao || ' ' || l.terceiro), ?) > 0 "
         valores.append(normalizar(busca))
     ordem = "l.data, l.id" if situacao == "previsto" else "l.data DESC, l.id DESC"
     linhas = con.execute(sql + f"ORDER BY {ordem} LIMIT ? OFFSET ?", (*valores, limite + 1, pular)).fetchall()

@@ -186,6 +186,11 @@ Branco sobre o painel, reto, sem borda nem sombra. Margem interna de 12 px, 8 px
 - Rótulo pequeno, sempre visível, acima. A dica dentro do campo não substitui o rótulo.
 - Altura de 36 px com mouse e 44 px em tela de toque. No toque, o texto tem **16 px**, para o iPhone não dar zoom.
 
+### Busca com resultados
+
+- Os resultados aparecem só quando a pessoa digita, no próprio fluxo da janela, sem caixa nem rolagem. No máximo 5.
+- Linha de 44 px com fio de 1 px: ícone de 24 px, nome em 600 e código em cinza à direita.
+
 ### Janela
 
 - Até 420 px, vidro claro e desfocado, sombra larga e suave.

@@ -82,14 +82,19 @@ def incluir_conta(p, nome, valor, uso="Dia a dia", tipo=None):
     p.goto("/#contas")
     p.get_by_role("button", name="Incluir conta").click()
     j = p.get_by_role("dialog")
+    if tipo == "Carteira":
+        j.get_by_role("button", name="Dinheiro em espécie").click()
+        j.get_by_label("Saldo em reais").press_sequentially(valor)
+    else:
+        tipo = tipo or ("Conta corrente" if uso == "Dia a dia" else "Poupança")
+        if tipo != "Conta corrente":
+            j.get_by_label("Conta corrente", exact=True).uncheck()
+            j.get_by_label(tipo, exact=True).check()
+        j.get_by_label(f"Saldo: {tipo}").press_sequentially(valor)
     j.get_by_label("Nome").fill(nome)
-    if tipo:
-        j.get_by_label("Tipo").select_option(label=tipo)
-    j.get_by_role("button", name=uso).click()
-    j.get_by_label("Saldo em reais").press_sequentially(valor)
     j.get_by_role("button", name="Salvar").click()
     expect(j).to_be_hidden()
-    expect(p.locator("main").get_by_text(nome, exact=True)).to_be_visible()
+    expect(p.locator("main b").get_by_text(nome, exact=True)).to_be_visible()
 
 
 def lancar(p, valor, descricao, **campos):
@@ -392,7 +397,7 @@ def test_recusado_no_envio_pode_ser_corrigido(pagina):
     j = p.get_by_role("dialog")
     j.get_by_role("button", name="Salvar").click()
     expect(j.get_by_text("Escolha a conta.")).to_be_visible()
-    j.locator("select").nth(1).select_option(label="Banco Azul")
+    j.locator(".pair select").first.select_option(label="Banco Azul")
     j.get_by_role("button", name="Salvar").click()
     expect(j).to_be_hidden()
     expect(p.get_by_text("Precisa de correção")).to_have_count(0)
@@ -440,6 +445,7 @@ def test_investimentos_do_belvo(pagina):
     p.get_by_role("button", name="Não, somar").click()
     expect(resumo.locator(".hero")).to_have_text("R$16.274,15")
     p.locator(".linha", has_text="Corretora antiga").click()
+    p.get_by_role("dialog").get_by_role("button", name="Detalhes: Investimento").click()
     p.get_by_role("dialog").get_by_role("button", name="Sim").click()
     p.get_by_role("button", name="Salvar").click()
     expect(resumo.locator(".hero")).to_have_text("R$9.274,15")

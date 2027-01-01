@@ -1,5 +1,7 @@
 // Janelas de incluir e editar.
+import { camposDaConta } from "./banco.js";
 import { contasAtivas, descartar, estado, mudar, salvarNovo } from "./estado.js";
+import { gravarTransferencia, secaoDeTipos, trocaDeContas } from "./tipos.js";
 import { $, api, avisar, brl, centavos, ddmm, h, nomeDoMes, partes } from "./util.js";
 
 let focoAoVoltar = null;
@@ -41,8 +43,8 @@ export function janela({ titulo, campos, salvar, rotulo = "Salvar", excluir, sol
 
 export const campo = (rotulo, el) => h("label", { class: "field" }, rotulo, el);
 
-function campoValor(inicial) {
-  const el = h("input", { class: "dinheiro", inputmode: "numeric", autocomplete: "off", placeholder: "0,00", value: inicial ? partes(inicial).join(",") : "" });
+export function campoValor(inicial, mais = { class: "dinheiro" }) {
+  const el = h("input", { ...mais, inputmode: "numeric", autocomplete: "off", placeholder: "0,00", value: inicial ? partes(inicial).join(",") : "" });
   el.addEventListener("input", () => { const c = centavos(el.value); el.value = c ? partes(c).join(",") : ""; });
   return el;
 }
@@ -86,7 +88,7 @@ export function janelaLancamento({ l, pendente } = {}) {
   if (!contas.length) {
     if (estado.semRede) return avisar("Inclua uma conta quando a internet voltar.");
     avisar("Inclua uma conta antes do primeiro lançamento.");
-    return janelaConta();
+    return janelaIncluirConta();
   }
   if (l?.tipo === "ajuste") return janelaAjusteFeito(l);
   const base = l ? {
@@ -96,39 +98,47 @@ export function janelaLancamento({ l, pendente } = {}) {
   } : pendente?.corpo ?? {};
   // Um código por janela aberta: tocar duas vezes em Salvar não grava duas vezes
   const pedido = crypto.randomUUID();
-  let tipo = base.tipo ?? "gasto", escolheu = Boolean(l || pendente), espera;
+  base.terceiro = l?.terceiro || pendente?.corpo.terceiro || "";
+  let tipo = base.terceiro && !estado.semRede ? "transferencia" : base.tipo ?? "gasto", escolheu = Boolean(l || pendente), espera;
 
   const valor = campoValor(base.valor), descricao = h("input", { autocomplete: "off", maxlength: 80, placeholder: "Ex.: Padaria", value: base.descricao ?? "" });
   const data = h("input", { type: "date", value: base.data ?? estado.hoje, min: "2000-01-01", max: "2100-12-31" });
   const conta = escolha(contas, base.conta_id), destino = escolha(contas, base.destino_id ?? contas.find((c) => String(c.id) !== conta.value)?.id);
   const categoria = h("select", {}), dica = h("span", { class: "dica", role: "status" }), dicaData = h("span", { class: "dica", role: "status" });
   const blocoCategoria = h("div", {}, campo("Categoria", categoria), dica), nomeConta = h("span", {});
-  const blocoDestino = campo("Para", destino);
+  const blocoDestino = campo("Para", destino), blocoConta = h("label", { class: "field" }, nomeConta, conta);
+  // Com internet, a transferência escolhe também o tipo de cada lado. Sem ela, só as contas que o aparelho conhece
+  const transfere = base.tipo === "transferencia", troca = !estado.semRede && trocaDeContas({ valor, data, corrigindo: Boolean(l), terceiro: base.terceiro, aoMudar: () => { escolheu = false; montar(); }, ...((transfere || base.terceiro) && { de_id: base.conta_id, para_id: base.destino_id }) });
+  /** O que vai para a conta de um terceiro é gasto: tem categoria. */
+  const comoGasto = () => tipo === "transferencia" && Boolean(troca) && troca.terceiro(), tipoDaCategoria = () => (comoGasto() ? "gasto" : tipo);
 
   function montar() {
     const tr = tipo === "transferencia";
-    blocoCategoria.hidden = tr;
-    blocoDestino.hidden = !tr;
+    blocoCategoria.hidden = tr && !comoGasto();
+    blocoDestino.hidden = !tr || Boolean(troca);
+    blocoConta.hidden = tr && Boolean(troca);
+    if (troca) troca.el.hidden = !tr;
+    verData();
     nomeConta.textContent = tr ? "De" : "Conta";
-    const lista = estado.categorias.filter((c) => c.tipo === tipo && (!c.arquivada || c.id === base.categoria_id));
+    const lista = estado.categorias.filter((c) => c.tipo === tipoDaCategoria() && (!c.arquivada || c.id === base.categoria_id));
     categoria.replaceChildren(...escolha(lista, null, "Sem categoria").children);
-    categoria.value = tipo === base.tipo ? base.categoria_id ?? "" : "";
+    categoria.value = tipoDaCategoria() === base.tipo ? base.categoria_id ?? "" : "";
     dica.textContent = "";
     sugerir();
   }
   function sugerir() {
     clearTimeout(espera);
-    if (escolheu || tipo === "transferencia" || estado.semRede) return;
-    const texto = descricao.value.trim(), noTipo = tipo;
+    if (escolheu || tipoDaCategoria() === "transferencia" || estado.semRede) return;
+    const texto = descricao.value.trim(), noTipo = tipoDaCategoria();
     if (!texto) { categoria.value = ""; dica.textContent = ""; return; }
     espera = setTimeout(async () => {
-      const r = await api("GET", `sugestao?${new URLSearchParams({ tipo, descricao: texto })}`).catch(() => null);
-      if (!r || escolheu || noTipo !== tipo || texto !== descricao.value.trim()) return;
+      const r = await api("GET", `sugestao?${new URLSearchParams({ tipo: noTipo, descricao: texto })}`).catch(() => null);
+      if (!r || escolheu || noTipo !== tipoDaCategoria() || texto !== descricao.value.trim()) return;
       categoria.value = r.categoria_id ?? "";
       dica.textContent = r.categoria_id ? "Sugerida pelos lançamentos anteriores" : "";
     }, 250);
   }
-  const verData = () => { dicaData.textContent = data.value > estado.hoje ? "Data futura: fica previsto até você confirmar" : ""; };
+  const verData = () => { dicaData.textContent = data.value > estado.hoje && !(troca && tipo === "transferencia") ? "Data futura: fica previsto até você confirmar" : ""; };
   categoria.addEventListener("change", () => { escolheu = true; dica.textContent = ""; });
   descricao.addEventListener("input", sugerir);
   data.addEventListener("input", verData);
@@ -146,6 +156,25 @@ export function janelaLancamento({ l, pendente } = {}) {
     const falhar = (texto, el) => { el.focus(); throw new Error(texto); };
     if (!corpo.valor) falhar("Digite um valor maior que zero.", valor);
     if (!corpo.data) falhar("Escolha a data.", data);
+    if (tr && troca) {
+      const { texto, ...pontas } = troca.ler(), { de, para, terceiro } = pontas, categoria_id = terceiro && categoria.value ? Number(categoria.value) : null;
+      const comum = { ...pontas, categoria_id, valor: corpo.valor, data: corpo.data, descricao: corpo.descricao };
+      if (l) {
+        await api("PUT", `transferencias/${l.id}`, comum);
+        return mudar(() => {}, `${corpo.descricao || terceiro || "Transferência"}: mudança salva`);
+      }
+      if (terceiro && de.conta_id) { // gasto comum com o nome de quem recebeu: também espera no aparelho se a internet cair
+        await salvarNovo({ valor: corpo.valor, data: corpo.data, descricao: corpo.descricao, conta_id: de.conta_id, destino_id: null, categoria_id, terceiro, tipo: "gasto", pedido, previsto: corpo.data > estado.hoje }, corpo.descricao || `Para ${terceiro}`);
+        if (pendente) await descartar(pendente.pedido);
+        return;
+      }
+      if (terceiro || !de.conta_id || !para.conta_id || para.tipo) {
+        await gravarTransferencia({ ...comum, pedido }, `${brl(corpo.valor)} ${texto}`);
+        if (pendente) await descartar(pendente.pedido);
+        return;
+      }
+      Object.assign(corpo, { conta_id: de.conta_id, destino_id: para.conta_id }); // as duas já existem: se a internet cair agora, fica guardado no aparelho
+    }
     if (!corpo.conta_id) falhar("Escolha a conta.", conta);
     if (tr && !corpo.destino_id) falhar("Escolha a conta de destino.", destino);
     if (tr && corpo.conta_id === corpo.destino_id) falhar("Escolha duas contas diferentes.", destino);
@@ -154,6 +183,7 @@ export function janelaLancamento({ l, pendente } = {}) {
       await api("PUT", `lancamentos/${l.id}`, corpo);
       return mudar(() => {}, `${nome}: mudança salva`);
     }
+    if (base.terceiro && tipo === "gasto") corpo.terceiro = base.terceiro;
     await salvarNovo({ ...corpo, tipo, pedido, previsto: corpo.data > estado.hoje }, nome);
     if (pendente) await descartar(pendente.pedido);
   }
@@ -161,8 +191,8 @@ export function janelaLancamento({ l, pendente } = {}) {
   janela({
     titulo: l ? `Editar ${NOMES_DE_TIPO[tipo].toLowerCase()}` : pendente ? "Corrigir lançamento" : "Incluir lançamento",
     campos: [
-      pendente && h("p", { class: "erro" }, pendente.erro), tipos, campo("Valor em reais", valor), campo("Descrição", descricao), blocoCategoria,
-      h("div", { class: "pair" }, h("label", { class: "field" }, nomeConta, conta), blocoDestino, campo("Data", data)), dicaData,
+      pendente && h("p", { class: "erro" }, pendente.erro), tipos, campo("Valor em reais", valor), campo("Descrição", descricao), troca && troca.el, blocoCategoria,
+      h("div", { class: "pair" }, blocoConta, blocoDestino, campo("Data", data)), dicaData,
     ],
     salvar,
     excluir: l ? { rotulo: "Excluir", acao: () => excluirLancamento(l) } : pendente && { rotulo: "Descartar", acao: () => descartar(pendente.pedido) },
@@ -192,42 +222,50 @@ export function janelaPendente(p) {
 
 // ---------- conta ----------
 
-export const TIPOS_DE_CONTA = [["corrente", "Conta corrente"], ["carteira", "Carteira"], ["poupanca", "Poupança"], ["investimento", "Investimento"]];
+export const TIPOS_DE_CONTA = [["corrente", "Conta corrente"], ["carteira", "Dinheiro em espécie"], ["poupanca", "Poupança"], ["investimento", "Investimento"]];
 
-export function janelaConta(c) {
-  const nome = h("input", { autocomplete: "off", maxlength: 60, placeholder: "Ex.: Conta do banco", value: c?.nome ?? "" });
-  const uso = opcoes("Uso", [[true, "Dia a dia"], [false, "Guardado"]], c?.dia_a_dia ?? true);
-  const tipo = escolha(TIPOS_DE_CONTA.map(([id, n]) => ({ id, nome: n })), c?.tipo);
-  tipo.addEventListener("change", () => uso.children[["poupanca", "investimento"].includes(tipo.value) ? 1 : 0].click());
-  const agencia = h("input", { autocomplete: "off", maxlength: 20, placeholder: "Ex.: 0001", value: c?.agencia ?? "" }), numero = h("input", { autocomplete: "off", maxlength: 20, placeholder: "Ex.: 12345-6", value: c?.numero ?? "" });
-  const doBanco = h("div", { class: "par" }, campo("Agência (opcional)", agencia), campo("Número da conta (opcional)", numero));
-  const semBanco = () => { doBanco.hidden = tipo.value === "carteira"; };
-  tipo.addEventListener("change", semBanco);
-  semBanco();
-  const conectada = c?.tipo === "investimento" && estado.investimentos.length > 0 && opcoes("Já aparece nos investimentos conectados?", [[true, "Sim"], [false, "Não"]], c.ja_conectada);
-  const saldo = campoSaldo(c?.saldo_inicial ?? 0), data = h("input", { type: "date", max: estado.hoje, min: "2000-01-01", value: c?.data_inicial ?? estado.hoje });
+/** Conta nova: o banco e tudo o que a pessoa tem nele, ou dinheiro em espécie. `acoes`: o que a página Contas sabe dos titulares. */
+export function janelaIncluirConta(acoes) {
+  const quem = camposDaConta(null, acoes ?? { titulares: [...new Set(contasAtivas().map((x) => x.titular).filter(Boolean))] });
+  const tipos = secaoDeTipos([], { nova: true }), saldo = campoValor(0), data = h("input", { type: "date", max: estado.hoje, min: "2000-01-01", value: estado.hoje });
+  const soCarteira = h("div", {}, campo("Saldo em reais", saldo), campo("Data desse saldo", data));
+  const oQue = opcoes("O que é", [[false, "Banco"], [true, "Dinheiro em espécie"]], false, mostrar);
+  function mostrar(sim) { quem.carteira(sim); tipos.el.hidden = sim; soCarteira.hidden = !sim; }
+  mostrar(false);
   janela({
-    titulo: c ? "Editar conta" : "Incluir conta",
+    titulo: "Incluir conta", campos: [oQue, quem.campos, tipos.el, soCarteira],
+    async salvar() {
+      const ficha = quem.ler(), { novos, data_inicial } = oQue.valor ? { novos: [{ tipo: "carteira", saldo: centavos(saldo.value) || 0 }], data_inicial: data.value } : tipos.ler();
+      await api("POST", "cadastros", { ...ficha, tipos: novos, data_inicial });
+      if (acoes) acoes.receber(await api("GET", "historico"));
+      return mudar(() => {}, `${quem.chama()}: conta incluída`);
+    },
+  });
+  quem.focar();
+}
+
+/** O que é só deste tipo: uso e saldo inicial. Banco, titular e agência ficam em Editar conta. */
+export function janelaDetalhes(c, receber) {
+  const uso = opcoes("Uso", [[true, "Dia a dia"], [false, "Guardado"]], c.dia_a_dia);
+  const tipo = escolha(TIPOS_DE_CONTA.map(([id, n]) => ({ id, nome: n })), c.tipo);
+  tipo.addEventListener("change", () => uso.children[["poupanca", "investimento"].includes(tipo.value) ? 1 : 0].click());
+  const conectada = c.tipo === "investimento" && estado.investimentos.length > 0 && opcoes("Já aparece nos investimentos conectados?", [[true, "Sim"], [false, "Não"]], c.ja_conectada);
+  const saldo = campoSaldo(c.saldo_inicial), data = h("input", { type: "date", max: estado.hoje, min: "2000-01-01", value: c.data_inicial });
+  janela({
+    titulo: "Tipo, uso e saldo inicial",
     campos: [
-      campo("Nome", nome), campo("Tipo", tipo), doBanco, grupo("Uso", uso),
-      conectada && grupo("Já aparece nos investimentos conectados?", conectada),
-      c?.abertura ? h("p", { class: "nota apoio" }, `O saldo parte da abertura de ${nomeDoMes(c.abertura.mes)}: ${brl(c.abertura.saldo)}. Para mudar, escolha o mês em Contas e toque em Corrigir este mês.`) : [h("p", { class: "nota apoio" }, c ? "Saldo no dia em que a conta começou no app:" : "Quanto há na conta agora:"),
-      saldo.campos, campo(c ? "Data do saldo inicial" : "Data desse saldo", data)],
-      c?.banco && h("button", { type: "button", class: "link", onclick: (e) => { e.target.closest("dialog").close(); janelaAjuste(c); } }, "Ajustar saldo"),
+      h("p", { class: "apoio" }, c.nome), campo("Tipo", tipo), grupo("Uso", uso), conectada && grupo("Já aparece nos investimentos conectados?", conectada),
+      c.abertura ? h("p", { class: "nota apoio" }, `O saldo parte da abertura de ${nomeDoMes(c.abertura.mes)}: ${brl(c.abertura.saldo)}. Para mudar, escolha o mês em Contas e toque em Corrigir este mês.`)
+        : [h("p", { class: "nota apoio" }, "Saldo no dia em que a conta começou no app:"), saldo.campos, campo("Data do saldo inicial", data)],
+      h("button", { type: "button", class: "link", onclick: (e) => { e.target.closest("dialog").close(); janelaAjuste(c); } }, "Ajustar saldo"),
     ],
     async salvar() {
-      if (!nome.value.trim()) { nome.focus(); throw new Error("Dê um nome para a conta."); }
-      const corpo = { nome: nome.value, tipo: tipo.value, dia_a_dia: uso.valor, saldo_inicial: saldo.ler(), data_inicial: data.value, agencia: agencia.value, numero: numero.value };
-      await api(c ? "PUT" : "POST", c ? `contas/${c.id}` : "contas", corpo);
+      await api("PUT", `contas/${c.id}`, { nome: c.titulo, tipo: tipo.value, dia_a_dia: uso.valor, saldo_inicial: c.abertura ? c.saldo_inicial : saldo.ler(), data_inicial: data.value });
       if (conectada && conectada.valor !== c.ja_conectada && tipo.value === "investimento") await api("POST", `contas/${c.id}/conectada`, { ja_conectada: conectada.valor });
-      return mudar(() => {}, `${nome.value.trim()}: ${c ? "mudança salva" : "conta incluída"}`);
+      receber?.(await api("GET", "historico"));
+      return mudar(() => {}, `${c.nome}: mudança salva`);
     },
-    excluir: c && { rotulo: "Arquivar", acao: async () => {
-      await api("POST", `contas/${c.id}/arquivar`);
-      return mudar(() => {}, `${c.nome}: arquivada`, () => api("POST", `contas/${c.id}/reativar`));
-    } },
   });
-  if (!c) nome.focus();
 }
 
 export function janelaAjuste(c) {

@@ -3,7 +3,7 @@ import csv
 import io
 import zipfile
 
-from . import historico, investimentos, regras
+from . import bancos as lista_de_bancos, historico, investimentos, regras
 from .datas import br
 from .dinheiro import numero
 
@@ -35,18 +35,19 @@ def gerar_zip(con, usuario: int) -> bytes:
     sim = lambda v: "sim" if v else "não"
     t = texto_seguro
     ficha = lambda c: (t(c["titular"] or ""), ", ".join(br(m) for m in c["mudancas"]))
+    cadastro = lambda c: (t(lista_de_bancos.nome(c["instituicao"] or "")), t(c["apelido"]), sim(c["sem_dados"]))
     arquivos = {
-        "contas.csv": _csv(["Nome", "Tipo", "Dia a dia", "Saldo inicial", "Data inicial", "Saldo", "Arquivada", "Agência", "Número", "Titular", "Inativa e reativada em"], (
-            [t(c["nome"]), c["tipo"], sim(c["dia_a_dia"]), numero(c["saldo_inicial"]), br(c["data_inicial"]), numero(c["saldo"]), sim(c["arquivada"]), t(c["agencia"]), t(c["numero"]), *ficha(c)] for c in contas)),
+        "contas.csv": _csv(["Nome", "Tipo", "Dia a dia", "Saldo inicial", "Data inicial", "Saldo", "Arquivada", "Agência", "Número", "Titular", "Inativa e reativada em", "Instituição", "Apelido", "Sem agência nem conta", "Conta no banco"], (
+            [t(c["nome"]), c["tipo"], sim(c["dia_a_dia"]), numero(c["saldo_inicial"]), br(c["data_inicial"]), numero(c["saldo"]), sim(c["arquivada"]), t(c["agencia"]), t(c["numero"]), *ficha(c), *cadastro(c), t(c["titulo"])] for c in contas)),
         "categorias.csv": _csv(["Nome", "Tipo", "Arquivada"], ([t(c["nome"]), c["tipo"], sim(c["arquivada"])] for c in categorias)),
-        "lancamentos.csv": _csv(["Data", "Descrição", "Tipo", "Situação", "Valor", "Conta", "Outra conta", "Categoria"], (
-            [br(l["data"]), t(l["descricao"]), l["tipo"], l["situacao"], numero(l["valor"]), t(l["conta"]), t(l["outra_conta"]), t(l["categoria"])] for l in lancamentos)),
+        "lancamentos.csv": _csv(["Data", "Descrição", "Tipo", "Situação", "Valor", "Conta", "Outra conta", "Categoria", "Aporte ou resgate", "Conta de terceiro"], (
+            [br(l["data"]), t(l["descricao"]), l["tipo"], l["situacao"], numero(l["valor"]), t(l["conta"]), t(l["outra_conta"]), t(l["categoria"]), l["movimento"] or "", t(l["terceiro"])] for l in lancamentos)),
         "investimentos.csv": _csv(["Instituição", "Tipo", "Nome", "Valor bruto", "Vencimento", "Atualizado em", "Origem"], (
             [t(g["instituicao"]), g["nome"], t(i["nome"]), "" if i["valor"] is None else numero(i["valor"]), i["vencimento"] and br(i["vencimento"]), br(g["quando"][:10]), g["servico"].capitalize()]
             for g in conectados for i in g["itens"])),
         "saldos-mensais.csv": _csv(["Mês", "Banco", "Parte", "Saldo", "Origem"], (
             [f"{s['mes'][5:]}/{s['mes'][:4]}", t(s["banco"]), historico.PARTES[s["parte"]], numero(s["saldo"]), s["origem"]] for s in mensais)),
-        "bancos.csv": _csv(["Banco", "Nome", "Agência", "Número", "Titular", "Inativa e reativada em"], ([t(b), t(d["nome"]), t(d["agencia"]), t(d["numero"]), *ficha(d)] for b, d in bancos.items())),
+        "bancos.csv": _csv(["Banco", "Nome", "Agência", "Número", "Titular", "Inativa e reativada em", "Instituição", "Apelido", "Sem agência nem conta"], ([t(b), t(d["nome"]), t(d["agencia"]), t(d["numero"]), *ficha(d), *cadastro(d)] for b, d in bancos.items())),
     }
     saida = io.BytesIO()
     with zipfile.ZipFile(saida, "w", zipfile.ZIP_DEFLATED) as z:

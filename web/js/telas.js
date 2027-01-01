@@ -1,7 +1,7 @@
 // As telas. Cada função devolve o conteúdo do painel.
 import { investimentosGravados } from "./investimentos.js";
 import { contasAtivas, estado, meusPendentes, mudar, sair } from "./estado.js";
-import { devolverFoco, janelaAjuste, janelaCategoria, janelaConta, janelaLancamento, janelaPendente, NOMES_DE_TIPO, TIPOS_DE_CONTA } from "./janelas.js";
+import { devolverFoco, janelaAjuste, janelaCategoria, janelaIncluirConta, janelaLancamento, janelaPendente, NOMES_DE_TIPO, TIPOS_DE_CONTA } from "./janelas.js";
 import { api, avisar, brl, ddmm, diaLongo, diasEntre, h, icone, maiuscula, nomeDoMes, partes, plural, somarMes, valoresEscondidos, versao } from "./util.js";
 
 export const faixa = (titulo, resumo, ...resto) => h("div", { class: "band" }, h("h2", {}, titulo), resumo && h("span", {}, resumo), resto);
@@ -9,7 +9,7 @@ export const coluna = (titulo, acao, ...resto) => h("section", {}, h("header", {
 const link = (texto, foco, onclick, extra = {}) => h("button", { class: "link", "data-foco": foco, onclick, ...extra }, texto);
 export const vazio = (texto) => h("p", { class: "vazio" }, texto);
 const linhaDeResumo = (rotulo, c, apoio) => h("div", {}, h("dt", {}, rotulo, apoio && h("small", {}, apoio)), h("dd", { class: c < 0 && "bad" }, brl(c)));
-const nomeDo = (l) => l.descricao || (l.tipo === "transferencia" ? `${l.valor < 0 ? l.conta : l.outra_conta} para ${l.valor < 0 ? l.outra_conta : l.conta}` : l.categoria || NOMES_DE_TIPO[l.tipo]);
+const nomeDo = (l) => l.descricao || (l.terceiro ? `Para ${l.terceiro}` : l.tipo === "transferencia" ? `${l.valor < 0 ? l.conta : l.outra_conta} para ${l.valor < 0 ? l.outra_conta : l.conta}` : l.categoria || NOMES_DE_TIPO[l.tipo]);
 const etiqueta = (l) => l.categoria && h("span", { class: "tag", vars: { "--c": l.cor } }, l.categoria);
 
 /** Gasto comum é preto e sem sinal; receita leva +. Transferência só tem sinal quando se olha uma conta. */
@@ -20,10 +20,10 @@ function valorDe(l, naConta) {
 }
 
 function linhaLancamento(l, { comData, naConta } = {}) {
-  const contas = l.tipo === "transferencia" ? `${l.valor < 0 ? l.conta : l.outra_conta} para ${l.valor < 0 ? l.outra_conta : l.conta}` : l.conta;
+  const contas = l.tipo === "transferencia" ? `${l.valor < 0 ? l.conta : l.outra_conta} para ${l.valor < 0 ? l.outra_conta : l.conta}` : l.terceiro ? `${l.conta} para ${l.terceiro}` : l.conta;
   return h("li", {}, h("button", { class: "linha", "data-foco": `l${l.id}`, onclick: () => (estado.semRede ? avisar("Para editar, é preciso ter internet.") : janelaLancamento({ l })) },
     h("b", {}, nomeDo(l)), h("span", { class: "valor" }, valorDe(l, naConta)),
-    h("small", {}, etiqueta(l), l.situacao === "previsto" && h("span", {}, "Previsto"), l.tipo === "transferencia" && h("span", {}, "Transferência"),
+    h("small", {}, etiqueta(l), l.situacao === "previsto" && h("span", {}, "Previsto"), l.tipo === "transferencia" && h("span", {}, { aporte: "Aporte", resgate: "Resgate" }[l.movimento] ?? "Transferência"), l.terceiro && h("span", {}, "Conta de terceiro"),
       nomeDo(l) !== contas && h("span", {}, contas), comData && h("span", {}, ddmm(l.data)))),
   l.situacao === "previsto" && botaoConfirmar(l));
 }
@@ -59,7 +59,7 @@ export function hoje() {
       coluna("Saldo do dia a dia", null, c.length
         ? [numeroGrande(estado.resumo.saldo_dia_a_dia), daAbertura(), patrimonioDaAbertura(), estado.abertura.patrimonio && h("header", {}, h("h3", {}, "Contas do dia a dia")),
           h("dl", { class: "stats" }, c.filter((x) => x.dia_a_dia).map((x) => linhaDeResumo(x.nome, x.saldo, x.abertura && `Abertura de ${nomeDoMes(x.abertura.mes)}: ${brl(x.abertura.saldo)}`)))]
-        : [vazio("Nenhuma conta ainda. Inclua a primeira para começar."), daAbertura(), link("Incluir conta", "nova-conta", () => janelaConta()), patrimonioDaAbertura()]),
+        : [vazio("Nenhuma conta ainda. Inclua a primeira para começar."), daAbertura(), link("Incluir conta", "nova-conta", () => janelaIncluirConta()), patrimonioDaAbertura()]),
       h("section", {},
         listaPendentes(),
         estado.previstos.itens.length > 0 && [h("header", {}, h("h3", {}, "A confirmar")), h("ol", { class: "steps" }, estado.previstos.itens.map(passo)),
@@ -193,11 +193,13 @@ export function dadosDoBanco({ agencia, numero }) {
   return texto && (valoresEscondidos() ? "Ag. e conta ••••" : maiuscula(texto));
 }
 
-function listaDeContas(l) {
+/** `acoes`: incluir, editar e transferir, que a página Contas sabe fazer com a ficha completa. */
+function listaDeContas(l, acoes) {
   const tipo = Object.fromEntries(TIPOS_DE_CONTA);
-  return h("ul", { class: "linhas" }, l.map((c) => h("li", { class: "conta" }, h("button", { class: "linha", "data-foco": `conta${c.id}`, onclick: () => janelaConta(c) },
+  return h("ul", { class: "linhas" }, l.map((c) => h("li", { class: "conta" }, h("button", { class: "linha", "data-foco": `conta${c.id}`, onclick: () => acoes.editar(c) },
     h("b", {}, c.nome), h("span", { class: c.saldo < 0 ? "valor bad" : "valor" }, brl(c.saldo)), h("small", {}, h("span", {}, tipo[c.tipo]), dadosDoBanco(c) && h("span", {}, dadosDoBanco(c)), c.ja_conectada && h("span", {}, "Já está nos conectados"))),
-  h("div", { class: "acoes-conta" }, link("Editar", `editar${c.id}`, () => janelaConta(c), { "aria-label": `Editar: ${c.nome}` }),
+  h("div", { class: "acoes-conta" }, link("Editar", `editar${c.id}`, () => acoes.editar(c), { "aria-label": `Editar: ${c.nome}` }),
+    link("Transferir", `transferir${c.id}`, () => acoes.transferir(c), { "aria-label": `Transferir: ${c.nome}` }),
     link("Ajustar saldo", `ajuste${c.id}`, () => janelaAjuste(c), { "aria-label": `Ajustar saldo: ${c.nome}` })))));
 }
 
@@ -211,20 +213,20 @@ function somaDeAgora(semConexao) {
 }
 
 /** Na página com histórico: o que não vem dele. Só aparece quando há conta no app. */
-export function foraDoHistorico() {
+export function foraDoHistorico(acoes) {
   const outras = contasAtivas().filter((c) => !c.banco);
-  return [outras.length > 0 && [h("header", {}, h("h3", {}, "Outras contas")), listaDeContas(outras)], investimentosGravados(), perguntasDeContaRepetida(),
+  return [outras.length > 0 && [h("header", {}, h("h3", {}, "Outras contas")), listaDeContas(outras, acoes)], investimentosGravados(), perguntasDeContaRepetida(),
     (estado.contas.length > 0 || estado.resumo.investimentos !== null) && somaDeAgora("Saldo de agora"),
     h("a", { class: "link", href: "#do-historico", "data-foco": "do-historico" }, "O que entra em Hoje")];
 }
 
 /** Sem histórico, só a lista de contas. */
-export function contas() {
+export function contas(acoes) {
   if (estado.semRede) return [faixa("Contas", "Sem conexão"), h("div", { class: "largo" }, avisoSemRede())];
   const ativas = contasAtivas();
-  const lista = (dia, texto) => { const l = ativas.filter((c) => c.dia_a_dia === dia); return l.length ? listaDeContas(l) : vazio(texto); };
+  const lista = (dia, texto) => { const l = ativas.filter((c) => c.dia_a_dia === dia); return l.length ? listaDeContas(l, acoes) : vazio(texto); };
   return [
-    faixa("Contas", plural(ativas.length, "conta", "contas"), h("div", { class: "options" }, h("a", { class: "link", href: "#historico", "data-foco": "historico" }, "Trazer histórico"), link("Incluir conta", "nova-conta", () => janelaConta()))),
+    faixa("Contas", plural(ativas.length, "conta", "contas"), h("div", { class: "options" }, h("a", { class: "link", href: "#historico", "data-foco": "historico" }, "Trazer histórico"), link("Incluir conta", "nova-conta", acoes.incluir))),
     h("div", { class: "cols" },
       coluna("Dia a dia", null, lista(true, "Nenhuma conta do dia a dia. Inclua a do banco ou a carteira.")),
       coluna("Guardado", null, lista(false, "Nenhuma conta aqui. Poupança e investimentos ficam nesta coluna."), investimentosGravados(), perguntasDeContaRepetida()),

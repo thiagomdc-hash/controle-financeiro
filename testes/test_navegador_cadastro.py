@@ -30,7 +30,7 @@ def test_lista_o_que_veio_do_historico(cadastro):
     p = cadastro
     assert p.locator(".cad b").all_inner_texts() == ["Azul | Ana", "Azul | Bruno", "Cinza", "Roxo"]
     expect(conta(p, "Azul | Ana")).to_contain_text("R$\u00a052.000,00")
-    expect(conta(p, "Azul | Ana").locator(".tit")).to_have_text("Ana")  # sugestão tirada do nome
+    expect(conta(p, "Azul | Ana").locator(".tit")).to_contain_text("Ana")  # sugestão tirada do nome
     expect(conta(p, "Cinza")).to_contain_text("Titular a preencher")
     expect(conta(p, "Cinza")).to_contain_text("Sem registro")
     expect(p.locator(".pergunta")).to_have_count(1)  # Roxo parou só neste mês: ainda é cedo para perguntar
@@ -112,14 +112,14 @@ def test_conta_do_app_e_conta_fora_do_historico(cadastro):
     p.get_by_role("button", name="Incluir conta").click()
     j = p.get_by_role("dialog")
     j.get_by_label("Nome").fill("Bolso")
-    j.get_by_label("Tipo").select_option("carteira")
+    j.get_by_role("button", name="Dinheiro em espécie").click()
     j.get_by_role("button", name="Salvar").click()
-    expect(conta(p, "Bolso")).to_contain_text("Carteira")
+    expect(conta(p, "Bolso")).to_contain_text("Dinheiro em espécie")
     p.get_by_role("button", name="Editar: Bolso").click()
-    expect(j.get_by_label("Agência")).to_have_count(0)  # carteira não tem banco
+    expect(j.get_by_label("Agência")).to_be_hidden()  # carteira não tem banco
     j.get_by_label("Titular").fill("Ana")
     j.get_by_role("button", name="Salvar").click()
-    expect(conta(p, "Bolso").locator(".tit")).to_have_text("Ana")
+    expect(conta(p, "Bolso").locator(".tit")).to_contain_text("Ana")
     p.get_by_role("button", name="Editar: Bolso").click()
     j.get_by_role("button", name="Tipo, uso e saldo inicial").click()
     expect(j.get_by_label("Tipo")).to_have_value("carteira")
@@ -129,13 +129,13 @@ def test_conta_do_app_e_conta_fora_do_historico(cadastro):
 
 
 def selos(p):
-    """Letras e cor do marcador de cada linha. Sem titular, o círculo fica vazio."""
+    """Letras e cor do marcador de cada linha. Sem titular, não há marcador."""
     return p.locator(".cad:not(.titulos) .selo").evaluate_all("ss => ss.map(s => [s.textContent, [...s.classList].find(c => c.startsWith('cor-')) ?? ''])")
 
 
 def test_marcador_de_cada_titular(cadastro):
     p = cadastro
-    assert selos(p) == [["A", "cor-dourado"], ["B", "cor-verde"], ["", ""], ["", ""]]  # sugestão, antes de alguém escolher
+    assert selos(p) == [["A", "cor-dourado"], ["B", "cor-verde"]]  # sugestão, antes de alguém escolher
     p.get_by_role("button", name="Editar: Cinza").click()
     j = p.get_by_role("dialog")
     expect(j.locator(".marcador")).to_be_hidden()  # sem titular, não há o que marcar
@@ -153,7 +153,7 @@ def test_marcador_de_cada_titular(cadastro):
     j.get_by_role("button", name="Salvar").click()
     expect(j).to_have_count(0)
     # a cor que as outras pessoas já mostravam não muda por causa da nova
-    assert selos(p) == [["A", "cor-dourado"], ["B", "cor-verde"], ["MA", "cor-dourado"], ["", ""]]
+    assert selos(p) == [["A", "cor-dourado"], ["B", "cor-verde"], ["MA", "cor-dourado"]]
     p.get_by_role("button", name="Editar: Roxo").click()
     j.get_by_label("Titular").fill("Ana")
     j.get_by_role("button", name="Terracota").click()
@@ -191,11 +191,11 @@ def test_marcador_em_conta_do_app(cadastro):
     p.get_by_role("button", name="Incluir conta").click()
     j = p.get_by_role("dialog")
     j.get_by_label("Nome").fill("Bolso")
-    j.get_by_label("Tipo").select_option("carteira")
+    j.get_by_role("button", name="Dinheiro em espécie").click()
     j.get_by_role("button", name="Salvar").click()
     p.get_by_role("button", name="Editar: Bolso").click()
     j.get_by_label("Titular").fill("Zeca")
     j.get_by_role("button", name="Água").click()
     j.get_by_role("button", name="Salvar").click()
     expect(j).to_have_count(0)
-    expect(conta(p, "Bolso").locator(".selo")).to_have_class("selo cor-agua")
+    expect(conta(p, "Bolso").locator(".selo")).to_have_class("selo cor-agua mini")

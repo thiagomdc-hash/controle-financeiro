@@ -59,3 +59,17 @@ Programado em 01/01/2027, para a pessoa testar antes de publicar.
 - Marcar como inativa não muda nenhum valor nem apaga o passado. O app só deixa de pedir o saldo nos meses em que ela já estava inativa no dia 1º.
 - Sem saldo há 3 meses ou mais, o app pergunta se a conta parou. "Continua ativa" encerra a pergunta até ela ter saldo de novo e parar outra vez.
 - Cada titular tem um marcador, com uma das 8 cores e até 2 letras. Ele é da pessoa: mudar numa conta muda em todas as dela. Sem escolha, o app sugere as iniciais e a primeira cor livre.
+
+## Tipos da conta e transferência (01/01/2027)
+- Um cadastro pode ter conta corrente, poupança e investimento, cada um com o próprio saldo. Ficha, marcador e situação valem para todos. Dinheiro em espécie fica sozinho.
+- Conta corrente e dinheiro em espécie novos entram em Hoje; poupança e investimento contam como guardado. Dá para mudar em Detalhes.
+- Transferir não muda o total nem conta como gasto ou receita.
+- Banco que só existe na planilha vira conta do app quando a pessoa transfere ou muda os tipos. Ele parte da última abertura e não entra em Hoje sozinho, a não ser o tipo que a pessoa acabou de marcar.
+- A transferência não muda a abertura informada. Quando a abertura seguinte chega, ela volta a valer nos dois lados.
+- Tipo com saldo não pode ser tirado. Arquivar e reativar levam a conta inteira.
+- Poupança não está na planilha: o saldo dela parte só do que a pessoa informou.
+- Toda transferência diz o tipo dos dois lados, também em Incluir lançamento. Com mais de um destino possível, o app não escolhe sozinho. Sem internet, só aparecem as contas que o aparelho conhece.
+- Para conta corrente, o dinheiro continua no saldo do dia a dia: se a conta estava fora de Hoje, ela entra. Quem ainda não escolheu nada para Hoje continua com o convite.
+- De outro tipo para investimento é **aporte**; o contrário é **resgate**; entre investimentos, nenhum dos dois. O app deduz pelo tipo das contas. Isso vai servir para calcular o rendimento, ainda não programado.
+- Nas janelas de transferência, conta e tipo são dois campos. O tipo só vem escolhido quando a conta tem um só.
+- **Conta de terceiro:** só existe a saída. É gravada como gasto, com categoria opcional e o nome de quem recebeu (`lancamentos.terceiro`, migração 012). Sai do patrimônio e entra nos gastos do mês. Ao corrigir entre conta própria e de terceiro, sai o lançamento antigo e entra um novo.

@@ -25,7 +25,10 @@ def conectar(caminho: Path) -> sqlite3.Connection:
 
 @contextmanager
 def gravar(con: sqlite3.Connection):
-    """Tudo ou nada."""
+    """Tudo ou nada. Chamada dentro de outra, vale a de fora."""
+    if con.in_transaction:
+        yield con
+        return
     con.execute("BEGIN IMMEDIATE")
     try:
         yield con
