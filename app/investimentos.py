@@ -272,11 +272,13 @@ def diaria(config: Config, parar=lambda: False) -> None:
     if not disponivel(config) or agora.astimezone(datas.BRASILIA).hour < HORA_DA_BUSCA:
         return
     with closing(conectar(config.banco)) as con:
-        linhas = con.execute("""SELECT usuario_id, servico, tentativa, buscado FROM conexoes c WHERE autorizacao IS NOT NULL AND problema IS NOT 'entrar'
+        linhas = con.execute("""SELECT c.usuario_id, c.servico, c.tentativa, c.buscado, u.email FROM conexoes c JOIN usuarios u ON u.id=c.usuario_id WHERE autorizacao IS NOT NULL AND problema IS NOT 'entrar'
             AND EXISTS (SELECT 1 FROM opcoes o WHERE o.usuario_id=c.usuario_id AND o.servico=c.servico AND o.escolhida=1)""").fetchall()
     for l in linhas:
         if parar():
             return
+        if l["email"] not in config.emails:  # quem saiu da lista não entra mais no app, e a busca para junto
+            continue
         hoje = l["buscado"] and datetime.fromisoformat(l["buscado"]).astimezone(datas.BRASILIA).date() == agora.astimezone(datas.BRASILIA).date()
         if not hoje and not (l["tentativa"] and agora - datetime.fromisoformat(l["tentativa"]) < TENTAR_DE_NOVO):
             rodar(config, l["usuario_id"], l["servico"])

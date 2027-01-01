@@ -23,7 +23,7 @@ A tela Hoje da prévia só fica completa na fase 2. Na fase 1 ela mostra a linha
 | 4 | Entre as fases 2 e 3 ainda não há faturas, e o "Livre no mês" ficaria alto demais. | Na fase 2, a fatura é lançada à mão como conta a pagar. | 2 |
 | 5 | O saldo do app pode não bater com o do banco. | "Ajustar saldo" cria um lançamento de ajuste, visível, que não é gasto nem receita. | 1 |
 | 6 | Lançamento com data futura. | Fica como previsto e só mexe no saldo quando você confirma. | 1 |
-| 7 | Excluir conta ou categoria que já tem lançamentos. | Arquiva: some das listas, e o histórico continua. | 1 |
+| 7 | Excluir conta ou categoria que já tem lançamentos. | Arquiva: some das listas, e o histórico continua. A categoria sem nenhum lançamento, previsto ou compra no cartão pode ser excluída (01/01/2027). | 1 |
 | 8 | Fatura paga em parte, com juros. | O resto passa para a próxima fatura; juros entram como gasto. Detalhar na fase 3. | 3 |
 
 ## Dados

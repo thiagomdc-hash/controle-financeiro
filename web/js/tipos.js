@@ -1,18 +1,29 @@
 // O que a pessoa tem em cada banco (conta corrente, poupança e investimento) e a transferência entre eles.
 import { bancoDe, carregarBancos, quemE, tituloDaConta } from "./banco.js";
 import { contasAtivas, estado, mudar } from "./estado.js";
+import { comCalendario } from "./campos.js";
 import { campo, campoValor, janela } from "./janelas.js";
 import { api, avisar, brl, centavos, h, nomeDoMes } from "./util.js";
 
 const DICA = { corrente: "Entra em Hoje", poupanca: "Dinheiro guardado", investimento: "Dinheiro guardado" };
 const NOME = { corrente: "Conta corrente", poupanca: "Poupança", investimento: "Investimento", carteira: "Dinheiro em espécie" };
 const ORDEM = Object.keys(NOME);
+/** A finalidade da transferência sai dos tipos das duas contas: a pessoa não escolhe, e ela nunca contradiz o que aconteceu. */
+const FINALIDADES = {
+  aporte: ["Aporte", "Entra no total aplicado e no cálculo do rendimento. Sai do saldo do dia a dia."],
+  resgate: ["Resgate", "Sai do total aplicado e entra no cálculo do rendimento."],
+  guardado: ["Dinheiro guardado", "Vai para a poupança. Não conta como gasto."],
+  reserva: ["Uso da reserva", "Sai da poupança. Não conta como receita."],
+  entre: ["Entre suas contas", "O dinheiro só muda de conta. Não conta como gasto nem receita."],
+};
+export const finalidade = (movimento) => FINALIDADES[movimento] ?? FINALIDADES.entre;
+const movimentoDe = (a, b) => (a === b ? "entre" : b === "investimento" ? "aporte" : a === "investimento" ? "resgate" : b === "poupanca" ? "guardado" : a === "poupanca" ? "reserva" : "entre");
 export const nomeDoTipo = (t) => NOME[t];
 export const emOrdem = (tem) => tem.sort((a, b) => ORDEM.indexOf(a.tipo) - ORDEM.indexOf(b.tipo));
 
 /** `tem`: os tipos que a conta já tem. Cada tipo novo pede o saldo; o que já existe mostra quanto há. */
 export function secaoDeTipos(tem, { nova, detalhes } = {}) {
-  const data = h("input", { type: "date", max: estado.hoje, min: "2000-01-01", value: estado.hoje }), blocoData = campo("Data desses saldos", data);
+  const data = h("input", { type: "date", max: estado.hoje, min: "2000-01-01", value: estado.hoje }), blocoData = campo("Data desses saldos", comCalendario(data, estado.hoje));
   const linhas = Object.keys(DICA).map((tipo) => {
     const ja = tem.find((t) => t.tipo === tipo), marcado = Boolean(ja) || (nova && tipo === "corrente");
     const valor = campoValor(0, { "aria-label": `Saldo: ${NOME[tipo]}` });
@@ -81,7 +92,7 @@ function lado(rotulo, qual, contas, comNovos, aoTrocar) {
 export function trocaDeContas({ valor, data, chave, de_id, para_id, tipo, terceiro = "", corrigindo, aoMudar = () => {} }) {
   const contas = contasComTipos([de_id, para_id]), todos = contas.flatMap((g) => g.tipos), vivos = todos.filter((t) => !t.novo), meu = (t) => t.dona.chave === chave;
   const nome = (t) => (t.dona.carteira ? deQuem(t.dona.quem) : `${deQuem(t.dona.quem)}: ${NOME[t.tipo]}`);
-  const depois = h("ul", { class: "depois", "aria-live": "polite" }), nota = h("p", { class: "apoio" });
+  const depois = h("ul", { class: "depois", "aria-live": "polite" }), titulo = h("b"), nota = h("span"), caixa = h("div", { class: "entra", role: "status" }, titulo, nota, depois);
   const de = lado("De", "de origem", contas.filter((g) => g.tipos.some((t) => !t.novo)), false, () => ver()), para = lado("Para", "de destino", contas, true, () => ver());
   const outro = h("input", { type: "checkbox", checked: Boolean(terceiro), onchange: () => { mostrar(); aoMudar(); if (outro.checked) quem.focus(); } });
   const quem = h("input", { autocomplete: "off", maxlength: 60, placeholder: "Nome de quem recebeu", value: terceiro, oninput: () => ver() }), blocoQuem = campo("Para quem foi enviado", quem);
@@ -92,23 +103,18 @@ export function trocaDeContas({ valor, data, chave, de_id, para_id, tipo, tercei
   de.por(primeiro); para.por(segundo);
   /** Antes da abertura do mês, o saldo de agora já conta com o que passou. */
   const jaContado = (t) => { const m = t?.conta?.abertura?.mes; return m && data.value < `${m}-01` ? m : null; };
-  /** O que a transferência significa para o saldo do dia e para os investimentos. */
-  function sentido(a, b) {
-    if (outro.checked) return "Sai do seu patrimônio e conta como gasto do mês.";
-    const invA = a.tipo === "investimento", invB = b.tipo === "investimento";
-    if (invB && !invA) return "Aporte: entra como dinheiro investido, fora do saldo do dia a dia.";
-    if (invB) return "De um investimento para outro: não conta como aporte nem resgate.";
-    const fim = { corrente: "fica no saldo do dia a dia", poupanca: "fica como dinheiro guardado", carteira: "fica em dinheiro em espécie" }[b.tipo];
-    return invA ? `Resgate: sai dos investimentos e ${fim}.` : `O valor ${fim}.`;
-  }
+  /** O nome e o que a transferência significa para o saldo do dia e para os investimentos. */
+  const sentido = (a, b) => (outro.checked ? ["Gasto", "O dinheiro sai das suas contas e conta nos gastos do mês, na categoria escolhida."] : finalidade(movimentoDe(a.tipo, b.tipo)));
   function ver() {
     const v = centavos(valor.value), a = de.ler(), b = outro.checked ? null : para.ler(), futura = data.value > estado.hoje;
     inverter.disabled = !a || !b || Boolean(b.novo);
     depois.hidden = Boolean(corrigindo);
-    if (!a || (!b && !outro.checked) || a === b) { depois.replaceChildren(); nota.textContent = a && a === b ? "Escolha duas contas diferentes." : ""; return; }
+    if (!a || (!b && !outro.checked) || a === b) { depois.replaceChildren(); titulo.textContent = ""; nota.textContent = a && a === b ? "Escolha duas contas diferentes." : ""; caixa.hidden = !nota.textContent; return; }
     const linha = (t, s) => h("li", {}, h("span", {}, nome(t)), h("span", {}, brl(t.saldo), v > 0 && !futura && !jaContado(t) && [" → ", h("b", { class: t.saldo + s * v < 0 && "bad" }, brl(t.saldo + s * v))])), mes = jaContado(a) ?? jaContado(b);
     depois.replaceChildren(linha(a, -1), ...(b ? [linha(b, 1)] : []));
-    nota.textContent = [sentido(a, b), futura ? "Data futura: fica previsto até você confirmar." : mes && `O saldo de agora já parte da abertura de ${nomeDoMes(mes)}. Nesta data, a transferência fica registrada e não muda o saldo.`].filter(Boolean).join(" ");
+    const [chamada, explica] = sentido(a, b);
+    caixa.hidden = false; titulo.textContent = chamada;
+    nota.textContent = [explica, futura ? "Data futura: fica previsto até você confirmar." : mes && `O saldo de agora já parte da abertura de ${nomeDoMes(mes)}. Nesta data, a transferência fica registrada e não muda o saldo.`].filter(Boolean).join(" ");
   }
   const inverter = h("button", { type: "button", class: "icon", "aria-label": "Inverter", title: "Inverter", onclick: () => { const a = de.ler(), b = para.ler(); de.por(b); para.por(a); ver(); } }, "⇅");
   const lados = h("div", { class: "troca" }, h("div", {}, de.el, para.el), inverter);
@@ -121,7 +127,7 @@ export function trocaDeContas({ valor, data, chave, de_id, para_id, tipo, tercei
   carregarBancos(() => { de.escrever(); para.escrever(); ver(); });
   return {
     bastam: vivos.length > 0, terceiro: () => outro.checked,
-    el: h("div", {}, lados, h("label", { class: "na" }, outro, "Conta de terceiro"), blocoQuem, depois, nota),
+    el: h("div", {}, lados, h("label", { class: "na" }, outro, "Conta de terceiro"), blocoQuem, caixa),
     ler() {
       const falta = (el, texto) => { el.focus(); throw new Error(texto); }, a = de.ler(), b = para.ler();
       if (!a) falta(de.conta.value === "" ? de.conta : de.tipo, de.conta.value === "" ? "Escolha de onde sai o dinheiro." : "Escolha o tipo da conta de onde sai o dinheiro.");
@@ -149,7 +155,7 @@ export function janelaTransferir(item, receber, tipo) {
   const troca = trocaDeContas({ valor, data, chave: item.conta?.grupo ?? item.banco, tipo });
   if (!troca.bastam) return avisar("Para transferir, inclua outra conta.");
   janela({
-    titulo: "Transferir", rotulo: "Transferir", campos: [campo("Valor em reais", valor), troca.el, campo("Data", data)],
+    titulo: "Transferir", rotulo: "Transferir", campos: [campo("Valor em reais", valor), troca.el, campo("Data", comCalendario(data, estado.hoje))],
     async salvar() {
       const v = centavos(valor.value), { texto, ...pontas } = troca.ler();
       if (!v) { valor.focus(); throw new Error("Digite um valor maior que zero."); }

@@ -298,7 +298,7 @@ def test_para_conta_corrente_continua_no_saldo_do_dia(con, ana, planilha):
     azul = usar_azul(con, ana)
     l = mover(con, ana, azul, ("Sol", "corrente"), 10000)
     assert regras.resumo(con, ana, "2027-03")["saldo_dia_a_dia"] == 70000
-    assert l["movimento"] is None
+    assert l["movimento"] == "entre"
 
 
 def test_para_investimento_sai_do_dia_e_e_aporte(con, ana, planilha):
@@ -313,7 +313,7 @@ def test_para_investimento_sai_do_dia_e_e_aporte(con, ana, planilha):
 
 
 def test_entre_investimentos_nao_e_aporte(con, ana, planilha):
-    assert mover(con, ana, ("Azul", "investimento"), ("Sol", "investimento"), 100)["movimento"] is None
+    assert mover(con, ana, ("Azul", "investimento"), ("Sol", "investimento"), 100)["movimento"] == "entre"
 
 
 def test_previsto_so_muda_hoje_quando_acontece(con, ana, planilha):

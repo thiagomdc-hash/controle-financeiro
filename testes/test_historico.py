@@ -72,7 +72,7 @@ def test_linha_repetida_nao_soma_duas_vezes():
     assert saldos == {("Azul", "corrente", "2027-02"): 1000} and len(r["avisos"]) == 1
 
 
-def test_mesmo_banco_escrito_de_dois_jeitos_vira_um():
+def test_mesmo_banco_escrito_de_dois_jeitos_vira_um(relogio):
     saldos, _ = historico.ler_planilha(planilha([dia(2027, 1, 1), "itau", 1, None], [dia(2027, 2, 1), "Itaú", 2, None], [dia(2027, 3, 1), "Itaú ", 3, None]), True)
     assert {k[0] for k in saldos} == {"Itaú"} and len(saldos) == 3
 
@@ -94,7 +94,7 @@ def test_previdencia_sai_da_conta_corrente():
     assert historico.ler_planilha(c, False)[0][("SolPrev", "corrente", "2027-02")] == 5000
 
 
-def test_diz_quais_meses_faltam():
+def test_diz_quais_meses_faltam(relogio):
     _, r = historico.ler_planilha(planilha([dia(2027, 1, 1), "Azul", 1, None], [dia(2027, 4, 1), "Azul", 1, None]), True)
     assert r["faltam"] == ["2027-02", "2027-03"]
 

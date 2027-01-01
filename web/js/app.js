@@ -4,16 +4,17 @@ import { devolverFoco, janelaLancamento } from "./janelas.js";
 import { investimentos } from "./investimentos.js";
 import { doHistorico } from "./aberturas.js";
 import { abrirNoComeco, contas, historico } from "./historico.js";
+import { cartoes } from "./cartoes.js";
 import { indicadores } from "./indicadores.js";
 import { rendimento } from "./rendimento.js";
 import * as telas from "./telas.js";
 import { $, avisar, diasNoMes, esconderValores, h, hojeAqui, icone, nomeDoMes, plural, valoresEscondidos, versao } from "./util.js";
 
 const MENU = [["hoje", "Hoje"], ["lancamentos", "Lançamentos"], ["contas", "Contas"], ["planos", "Planos"], ["relatorios", "Relatórios"], ["indicadores", "Indicadores"]];
-const TITULOS = Object.fromEntries([...MENU, ["ajustes", "Ajustes"], ["investimentos", "Investimentos"], ["historico", "Contas"], ["do-historico", "Contas"], ["rendimento", "Contas"]]);
-const TELAS = { ...telas, contas, historico, "do-historico": doHistorico, rendimento, indicadores, investimentos };
+const TITULOS = Object.fromEntries([...MENU, ["ajustes", "Ajustes"], ["investimentos", "Investimentos"], ["historico", "Contas"], ["do-historico", "Contas"], ["rendimento", "Contas"], ["cartoes", "Lançamentos"]]);
+const TELAS = { ...telas, contas, historico, "do-historico": doHistorico, rendimento, indicadores, investimentos, cartoes };
 const NOME = document.title;
-const atual = () => (location.hash.slice(1) in TITULOS ? location.hash.slice(1) : "hoje");
+const atual = () => (Object.hasOwn(TITULOS, location.hash.slice(1)) ? location.hash.slice(1) : "hoje");
 
 /** Traz os dados e, se houver, a versão nova do app. Recarregar sozinho não basta: as telas ficam guardadas no aparelho. */
 let atualizando = false;
@@ -44,7 +45,7 @@ function cabecalho(qual) {
   return h("header", { class: "top" },
     h("img", { class: "marca", src: "/icones/marca.svg", alt: "", width: 40, height: 40 }),
     h("h1", { tabindex: "-1" }, TITULOS[qual]),
-    h("nav", { class: "nav", "aria-label": "Telas" }, MENU.map(([id, nome]) => h("a", { href: `#${id}`, onclick: id === "contas" && abrirNoComeco, "data-foco": `menu-${id}`, "aria-current": (qual === id || (["historico", "do-historico", "rendimento"].includes(qual) && id === "contas")) && "page" }, icone(id), nome))),
+    h("nav", { class: "nav", "aria-label": "Telas" }, MENU.map(([id, nome]) => h("a", { href: `#${id}`, onclick: id === "contas" && abrirNoComeco, "data-foco": `menu-${id}`, "aria-current": (qual === id || (["historico", "do-historico", "rendimento"].includes(qual) && id === "contas") || (qual === "cartoes" && id === "lancamentos")) && "page" }, icone(id), nome))),
     h("button", { class: "icon", "data-foco": "atualizar", "aria-label": "Atualizar a página", "aria-busy": String(atualizando), disabled: atualizando, onclick: atualizar }, icone("atualizar")),
     h("button", { class: "icon", "data-foco": "olho", "aria-label": "Esconder os valores", "aria-pressed": String(valoresEscondidos()),
       onclick: () => { esconderValores(!valoresEscondidos()); desenhar(); } }, icone(valoresEscondidos() ? "olhoFechado" : "olho")),
@@ -88,7 +89,7 @@ function desenhar() {
   app.replaceChildren(topo, h("main", { class: "panel" }, TELAS[qual]()), h("div", { class: "fade" }));
   medidor.disconnect(); medidor.observe(topo);
   if (desenhada && desenhada !== qual) { scrollTo(0, 0); $("h1").focus({ preventScroll: true }); }
-  else if (foco) $(`[data-foco="${foco}"]`)?.focus({ preventScroll: true });
+  else if (foco) $(`[data-foco="${CSS.escape(foco)}"]`)?.focus({ preventScroll: true });
   desenhada = qual;
   devolverFoco();
 }

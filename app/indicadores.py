@@ -5,8 +5,10 @@ São dados públicos. As regras estão em docs/plano-indicadores.md.
 import json
 import logging
 import math
+from calendar import monthrange
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from urllib.parse import quote
 
 import httpx
 
@@ -164,15 +166,48 @@ def _inflacao(nome, codigo):
     return buscar
 
 
-def _previsao(pedir, agora):
-    # De julho em diante, o que interessa já é o ano seguinte
-    hoje = agora.astimezone(BRASILIA).date()
-    ano = hoje.year + (hoje.month > 6)
-    r = pedir("https://olinda.bcb.gov.br/olinda/servico/Expectativas/versao/v1/odata/ExpectativasMercadoAnuais?$top=260&$format=json"
-              f"&$select=Data,Mediana&$orderby=Data%20desc&$filter=Indicador%20eq%20'IPCA'%20and%20DataReferencia%20eq%20'{ano}'%20and%20baseCalculo%20eq%200")
-    s = sorted([date.fromisoformat(q["Data"]).isoformat(), _numero(q["Mediana"])] for q in r["value"])
-    s = [p for p in s if p[0] >= _um_ano_antes(agora)]
-    return {"previsao": dict(valor=s[-1][1], quando=s[-1][0], ano=ano, serie=s)}
+# ---------- projeções do boletim Focus: a mediana, a menor e a maior previsão dos analistas ----------
+
+PROJETADOS = {"dolar": "Câmbio", "selic": "Selic", "ipca": "IPCA", "igpm": "IGP-M"}
+# o Focus numera as oito reuniões do ano, sem dizer a data. Estas são aproximadas e só servem para desenhar a linha
+REUNIOES = ("01-28", "03-18", "05-06", "06-17", "08-05", "09-16", "11-04", "12-09")
+
+
+def _focus(pedir, agora, recurso, filtro) -> list:
+    """Só a pesquisa mais recente. Os 20 dias de folga cobrem feriado e atraso."""
+    desde = agora.astimezone(BRASILIA).date() - timedelta(days=20)
+    q = f"$top=900&$format=json&$orderby=Data desc&$filter=Data ge '{desde}' and baseCalculo eq 0 and ({filtro})"
+    r = pedir(f"https://olinda.bcb.gov.br/olinda/servico/Expectativas/versao/v1/odata/{recurso}?{quote(q, safe="$=&'()")}")["value"]
+    ultima = max(date.fromisoformat(x["Data"]).isoformat() for x in r)
+    return [x for x in r if x["Data"] == ultima]
+
+
+_previsto = lambda x: [_numero(x["Mediana"]), _numero(x["Minimo"]), _numero(x["Maximo"])]
+
+
+def _projecao_anual(pedir, agora):
+    r = _focus(pedir, agora, "ExpectativasMercadoAnuais", " or ".join(f"Indicador eq '{n}'" for n in PROJETADOS.values()))
+    itens = {}
+    for nome, no_focus in PROJETADOS.items():
+        anos = sorted([int(x["DataReferencia"]), *_previsto(x)] for x in r if x["Indicador"] == no_focus)
+        if not anos:
+            raise ValueError(f"Focus sem {no_focus}")
+        itens[nome] = dict(projetado_em=r[0]["Data"], projetado_anos=anos)
+    return itens
+
+
+def _projecao_do_dolar(pedir, agora):
+    def ponto(x):
+        mes, ano = (int(n) for n in x["DataReferencia"].split("/"))
+        return [date(ano, mes, monthrange(ano, mes)[1]).isoformat(), *_previsto(x), x["DataReferencia"]]
+    return {"dolar": dict(projetado_pontos=sorted(ponto(x) for x in _focus(pedir, agora, "ExpectativaMercadoMensais", "Indicador eq 'Câmbio'")))}
+
+
+def _projecao_da_selic(pedir, agora):
+    def ponto(x):
+        reuniao, ano = x["Reuniao"][1:].split("/")
+        return [f"{int(ano)}-{REUNIOES[int(reuniao) - 1]}", *_previsto(x), x["Reuniao"]]
+    return {"selic": dict(projetado_pontos=sorted(ponto(x) for x in _focus(pedir, agora, "ExpectativasMercadoSelic", "Indicador eq 'Selic'")))}
 
 
 FONTES = {
@@ -188,7 +223,9 @@ FONTES = {
     "ipca": (DIARIO, _inflacao("ipca", 433)),
     "igpm": (DIARIO, _inflacao("igpm", 189)),
     "inpc": (DIARIO, _inflacao("inpc", 188)),
-    "previsao": (DIARIO, _previsao),
+    "projecao": (DIARIO, _projecao_anual),
+    "projecao-dolar": (DIARIO, _projecao_do_dolar),
+    "projecao-selic": (DIARIO, _projecao_da_selic),
 }
 
 
@@ -247,19 +284,37 @@ def _juro_real(selic: dict, ipca: dict) -> dict:
     return dict(valor=valor, quando=ipca["quando"], buscado=min(selic["buscado"], ipca["buscado"]), serie=serie)
 
 
+def _projecao(i: dict, hoje: date) -> dict | None:
+    """O que vem depois do último número real: este ano e o próximo, e o caminho até lá."""
+    ultimo = i["serie"][-1][0] if i.get("serie") else i["quando"][:10]
+    mensal = "no_mes" in i  # a inflação sai com atraso: a linha continua do último mês publicado
+    falta = lambda d: (d[:7] > ultimo[:7] and d > (hoje - timedelta(days=75)).isoformat()) if mensal else d > hoje.isoformat()
+    todos = {f"{a[0]}-12-31": a for a in i.pop("projetado_anos", []) if falta(f"{a[0]}-12-31")}
+    detalhe, quando = i.pop("projetado_pontos", []), i.pop("projetado_em", None)
+    anos = [a for a in todos.values() if a[0] >= hoje.year][:2]
+    if not anos:
+        return None
+    pontos = {p[0]: p for p in detalhe if falta(p[0])} | {d: [d, *a[1:], str(a[0])] for d, a in todos.items()}
+    return dict(quando=quando, anos=anos, pontos=[p for d, p in sorted(pontos.items()) if d <= f"{anos[-1][0]}-12-31"])
+
+
 def ler(pasta: Path, agora: datetime | None = None) -> dict:
     agora = agora or datetime.now(timezone.utc)
     d = _abrir(pasta)
-    itens = {n: i for n, i in d["itens"].items() if "valor" in i}
+    itens = {n: i for n, i in d["itens"].items() if "valor" in i and n != "previsao"}  # a previsão do IPCA virou projeção
     for i in itens.values():
         if "T" in i["quando"]:  # o gráfico termina na cotação mais recente
             dia = _dia(datetime.fromisoformat(i["quando"]))
             i["serie"] = [p for p in i.get("serie", []) if p[0] < dia] + [[dia, i["valor"]]]
+    for i in itens.values():
+        if p := _projecao(i, agora.astimezone(BRASILIA).date()):
+            i["projecao"] = p
     if "selic" in itens and "ipca" in itens:
         itens["juro_real"] = _juro_real(itens["selic"], itens["ipca"])
     for n, i in itens.items():
         i["atrasado"] = agora - datetime.fromisoformat(i["buscado"]) > ATRASO[n in RAPIDOS]
     # o que já foi pedido e nunca chegou
-    pedidos = [n for fonte in d["fontes"] if fonte in FONTES and not fonte.startswith("historico") for n in {"cambio": MOEDAS, "bolsa": ["ibovespa"]}.get(fonte, [fonte])]
+    pedidos = [n for fonte in d["fontes"] if fonte in FONTES and not fonte.startswith(("historico", "projecao")) for n in {"cambio": MOEDAS, "bolsa": ["ibovespa"]}.get(fonte, [fonte])]
     faltam = [n for n in pedidos if n not in itens]
-    return dict(itens=itens, faltam=faltam + ["juro_real"] * bool({"selic", "ipca"} & set(faltam)))
+    sem_projecao = "projecao" in d["fontes"] and not any("projecao" in i for i in itens.values())
+    return dict(itens=itens, faltam=faltam + ["juro_real"] * bool({"selic", "ipca"} & set(faltam)) + ["projecao"] * sem_projecao)

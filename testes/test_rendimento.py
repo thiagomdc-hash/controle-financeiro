@@ -182,3 +182,14 @@ def test_rotas(ana_web, bia_web):  # noqa: F811
     assert bia_web.put(f"/api/rendimento/{mes}", json=dict(saldos=[dict(conta_id=id_, saldo=1)])).status_code == 404
     for errado in (dict(saldo=1), dict(conta_id=id_, banco="Azul", saldo=1), dict(conta_id=id_)):
         assert ana_web.put(f"/api/rendimento/{mes}", json=dict(saldos=[errado])).status_code == 422
+
+
+def test_saldo_antigo_de_quem_saiu_da_planilha_nao_volta_no_total(con, ana, relogio):
+    """O banco ficou só nos meses antigos da planilha e depois virou conta com saldo zero: o valor antigo não é dinheiro de hoje."""
+    relogio["dia"] = date(2027, 2, 20)
+    historico.importar(con, ana, {("Azul", "investimento", "2026-01"): 4500000, ("Azul", "corrente", "2026-01"): 100, ("Verde", "investimento", "2026-01"): 2000000, ("Verde", "investimento", "2027-02"): 3000000})
+    historico._entrar(con, ana, "Azul", "investimento")
+    r = rendimento.ver(con, ana, "2027-02")
+    assert r["total"]["aplicado"] == historico.resumo(con, ana, "2027-02")["aplicado"] == 3000000
+    relogio["dia"] = date(2027, 3, 2)
+    assert rendimento.ver(con, ana, "2027-03")["total"]["aplicado"] == historico.resumo(con, ana, "2027-03")["aplicado"] == 3000000

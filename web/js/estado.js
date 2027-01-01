@@ -5,14 +5,19 @@ import { api, avisar, brl, definirUsuario, hojeAqui, plural, SemRede } from "./u
 export const estado = {
   situacao: "abrindo", // abrindo | entrar | pronto | sem-nada
   usuario: null, hoje: hojeAqui(), contas: [], categorias: [], cores: [],
-  resumo: null, painel: null, ultimos: [], ultimaCopia: null, investimentos: [], abertura: null, partesLivres: [],
+  resumo: null, painel: null, ultimos: [], ultimaCopia: null, investimentos: [], abertura: null, imagens: {}, partesLivres: [], cartoes: [], faturasComoGasto: [],
   semRede: false, pendentes: [],
 };
 let desenhar = () => {};
 export const aoMudar = (f) => { desenhar = f; };
 
 export const contasAtivas = () => estado.contas.filter((c) => !c.arquivada);
+export const cartoesAtivos = () => estado.cartoes.filter((c) => !c.arquivado);
 export const meusPendentes = () => estado.pendentes.filter((p) => p.usuario === estado.usuario?.id);
+
+/** Outra pessoa entrou neste aparelho: recarregar apaga tudo o que as telas guardaram da primeira. */
+let quem = null;
+const recomecar = () => { location.reload(); return new Promise(() => {}); };
 
 async function lerPendentes() {
   estado.pendentes = await fila.listar().catch(() => []);
@@ -22,19 +27,24 @@ export async function carregar() {
   await lerPendentes();
   try {
     const d = await api("GET", "inicio");
+    if (quem && quem !== d.usuario.id) return recomecar();
+    quem = d.usuario.id;
     Object.assign(estado, { situacao: "pronto", semRede: false, usuario: d.usuario, hoje: d.hoje, contas: d.contas, categorias: d.categorias,
-      cores: d.cores, resumo: d.resumo, painel: d.painel, ultimos: d.ultimos, ultimaCopia: d.ultima_copia, investimentos: d.investimentos, abertura: d.abertura, partesLivres: d.partes_livres });
+      cores: d.cores, resumo: d.resumo, painel: d.painel, ultimos: d.ultimos, ultimaCopia: d.ultima_copia, investimentos: d.investimentos, abertura: d.abertura, imagens: d.imagens, partesLivres: d.partes_livres, cartoes: d.cartoes, faturasComoGasto: d.faturas_como_gasto });
     definirUsuario(d.usuario.id);
     const { id, nome, email } = d.usuario;
     await nomes.guardar({
       usuario: { id, nome, email },
       contas: contasAtivas().map(({ id, nome, tipo, dia_a_dia }) => ({ id, nome, tipo, dia_a_dia })),
       categorias: d.categorias,
+      cartoes: cartoesAtivos().map(({ id, nome, vence, melhor, conta_id }) => ({ id, nome, vence, melhor, conta_id })),
     }).catch(() => {});
   } catch (e) {
-    if (e.status === 412) { definirUsuario(null); return carregar(); }
-    if (e.status === 401) Object.assign(estado, { situacao: "entrar", usuario: null });
-    else {
+    if (e.status === 412) return recomecar();
+    if (e.status === 401) { // o que falta enviar continua guardado; os nomes de contas e pessoas, não
+      Object.assign(estado, { situacao: "entrar", usuario: null });
+      await nomes.apagar().catch(() => {});
+    } else {
       estado.semRede = true;
       estado.hoje = hojeAqui();
       if (!estado.usuario) {
@@ -65,21 +75,21 @@ export function sincronizar() {
 /** Grava um lançamento novo. Sem internet, guarda no aparelho. Recusado pelo servidor, devolve o erro para a janela. */
 export function salvarNovo(corpo, nome) {
   return umPorVez(async () => {
-    const item = { pedido: corpo.pedido, usuario: estado.usuario.id, corpo, criado: Date.now(), tentado: navigator.onLine };
+    const item = { pedido: corpo.pedido, usuario: estado.usuario.id, corpo: { lancado_em: hojeAqui(), ...corpo }, criado: Date.now(), tentado: navigator.onLine };
     const guardou = await fila.guardar(item).then(() => true, () => false);
     const texto = `${nome}: ${brl(corpo.valor)}`;
     try {
       if (!navigator.onLine) throw new SemRede();
       const l = await api("POST", "lancamentos", corpo);
       if (guardou) await fila.remover(corpo.pedido);
-      avisar(`${texto} ${l.situacao === "previsto" ? "previsto" : "salvo"}`, () => mudar(() => api("DELETE", `lancamentos/${l.id}`)));
+      avisar(`${texto} ${l.agendado ? "agendado" : l.situacao === "previsto" ? "previsto" : "salvo"}`, () => mudar(() => api("DELETE", l.compra_id ? `compras/${l.compra_id}` : `lancamentos/${l.id}`)));
     } catch (e) {
       if (recusado(e)) { if (guardou) await fila.remover(corpo.pedido); throw e; }
       if (!guardou) throw e;
       if (e instanceof SemRede) {
         estado.semRede = true;
         avisar(`${texto} guardado neste aparelho`, item.tentado ? null : () => descartar(corpo.pedido));
-      }
+      } else avisar(`${texto} guardado neste aparelho. O servidor não respondeu, e o app tenta de novo`);
     }
     await carregar();
   });

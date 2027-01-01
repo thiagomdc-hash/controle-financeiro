@@ -23,8 +23,8 @@ def test_do_aporte_ao_rendimento(pagina):
     p = pagina
     mes = historia(p, Banco_Azul=(2000000, 5000000), Banco_Verde=(None, 3000000))
     seguinte = f"01/{MESES.index(mes) + 2:02}" if mes != MESES[11] else "01/01"
-    total = valor(p, "Saldo de todas as contas")
-    expect(total).to_have_text(f"{R}100.000,00")  # todos os bancos, mesmo antes de virarem conta
+    total = p.locator(".saldos .total-s")
+    expect(total).to_have_text("R$\u00a0100.000,00")  # todos os bancos, mesmo antes de virarem conta
     abrir(p, "Saldos e contas")
     p.get_by_role("link", name="Ver investimentos").click()
     main = p.locator("main")
@@ -83,7 +83,7 @@ def test_do_aporte_ao_rendimento(pagina):
 
     p.goto("/#hoje")
     expect(total).to_have_text(f"{R}100.000,00")
-    expect(valor(p, "Aplicado")).to_have_text(f"{R}90.200,00")
+    expect(p.locator(".partes-s > div").filter(has_text="Aplicado").locator("dd").first).to_have_text(f"{R}90.200,00")
     for largura in (320, 1280, 390):
         p.set_viewport_size(dict(width=largura, height=844))
         cabe(p)

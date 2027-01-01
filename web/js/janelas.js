@@ -1,27 +1,41 @@
 // Janelas de incluir e editar.
 import { camposDaConta } from "./banco.js";
+import { comCalendario } from "./campos.js";
+import { janelaCartao } from "./cartoes.js";
 import { contasAtivas, descartar, estado, mudar, salvarNovo } from "./estado.js";
+import { parcelar, proximo, vencimento } from "./fatura.js";
+import { campoSituacao } from "./situacao.js";
 import { gravarTransferencia, secaoDeTipos, trocaDeContas } from "./tipos.js";
-import { $, api, avisar, brl, centavos, ddmm, h, nomeDoMes, partes } from "./util.js";
+import { $, api, avisar, brl, centavos, ddmm, diasEntre, h, nomeDoMes, partes, plural, somarMes, valoresEscondidos } from "./util.js";
 
-let focoAoVoltar = null;
-/** Depois de redesenhar, devolve o foco a quem abriu a janela. */
+let focoAoVoltar = null, tela = "";
+/** Depois de redesenhar, devolve o foco a quem abriu a janela. Enquanto ele não está na tela, ou se saiu dela, o foco fica no título. */
 export function devolverFoco() {
   if (!focoAoVoltar || $("dialog[open]")) return;
-  const el = $(`[data-foco="${focoAoVoltar}"]`);
-  if (el && [document.body, null].includes(document.activeElement)) { el.focus({ preventScroll: true }); focoAoVoltar = null; }
+  const titulo = $("h1");
+  if (![document.body, null, tela === location.hash ? titulo : null].includes(document.activeElement)) return;
+  const el = $(`[data-foco="${CSS.escape(focoAoVoltar)}"]`);
+  (el ?? titulo)?.focus({ preventScroll: true });
+  if (el) focoAoVoltar = null;
 }
 
 /** `salvar` lança erro para manter a janela aberta com a mensagem. */
 export function janela({ titulo, campos, salvar, rotulo = "Salvar", excluir, solida, larga, marca }) {
   focoAoVoltar = document.activeElement?.dataset?.foco || focoAoVoltar;
+  tela = location.hash;
+  let salvando = false;
   const erro = h("p", { class: "erro", role: "alert", hidden: true });
   const botao = salvar && h("button", { class: "btn primary" }, rotulo);
   const fechar = () => d.close();
   const tentar = async (acao) => {
     erro.hidden = true;
+    salvando = true;
     d.querySelectorAll(".actions button").forEach((b) => { b.disabled = true; });
-    try { if (await acao() !== false) fechar(); } catch (e) { erro.textContent = e.message; erro.hidden = false; }
+    try { if (await acao() !== false) fechar(); } catch (e) {
+      erro.textContent = e.message; erro.hidden = false;
+      if (!d.open) avisar(e.message); // o navegador fecha a janela no segundo Esc, mesmo salvando
+    }
+    salvando = false;
     d.querySelectorAll(".actions button").forEach((b) => { b.disabled = false; });
   };
   const d = h("dialog", { "aria-label": titulo, ...((solida || larga) && { class: larga ? "solida larga" : "solida" }) },
@@ -30,6 +44,7 @@ export function janela({ titulo, campos, salvar, rotulo = "Salvar", excluir, sol
       h("div", { class: "actions" },
         excluir && h("button", { type: "button", class: "btn danger", onclick: () => tentar(excluir.acao) }, excluir.rotulo),
         h("button", { type: "button", class: "btn", onclick: fechar }, salvar ? "Cancelar" : "Fechar"), botao)));
+  d.addEventListener("cancel", (e) => { if (salvando && e.target === d) e.preventDefault(); });
   d.addEventListener("close", () => {
     const a = $("#aviso", d);
     if (a) document.body.append(a);
@@ -43,8 +58,9 @@ export function janela({ titulo, campos, salvar, rotulo = "Salvar", excluir, sol
 
 export const campo = (rotulo, el) => h("label", { class: "field" }, rotulo, el);
 
+/** Com os valores escondidos, o que já vem preenchido não aparece. O que a pessoa digita num campo vazio, sim. */
 export function campoValor(inicial, mais = { class: "dinheiro" }) {
-  const el = h("input", { ...mais, inputmode: "numeric", autocomplete: "off", placeholder: "0,00", value: inicial ? partes(inicial).join(",") : "" });
+  const el = h("input", { type: inicial && valoresEscondidos() ? "password" : "text", ...mais, inputmode: "numeric", autocomplete: "off", placeholder: "0,00", value: inicial ? partes(inicial).join(",") : "" });
   el.addEventListener("input", () => { const c = centavos(el.value); el.value = c ? partes(c).join(",") : ""; });
   return el;
 }
@@ -82,6 +98,27 @@ function campoSaldo(inicial) {
 
 export const NOMES_DE_TIPO = { gasto: "Gasto", receita: "Receita", transferencia: "Transferência", ajuste: "Ajuste de saldo" };
 
+/** O que ajuda a escolher cada origem. As que a pessoa criou não têm explicação. */
+const ORIGENS = {
+  "Salário": "Salário, pró-labore ou aposentadoria.", "Trabalho extra": "Freelance, comissão ou bico.",
+  "Juros e dividendos": "O que caiu na conta. O que rende dentro do investimento o app já calcula em Investimentos.",
+  "Aluguel": "Aluguel que você recebe.", "Venda": "Algo seu que você vendeu.", "Presente ou ajuda": "Dinheiro que alguém deu.", "Outras receitas": "Qualquer outra entrada.",
+};
+const REEMBOLSO = "reembolso";
+const DICAS = { gasto: "Ex.: Padaria", receita: "Ex.: nome da empresa", transferencia: "Opcional" };
+const dma = (iso) => `${ddmm(iso)}/${iso.slice(0, 4)}`;
+
+/** A diferença entre pagar e vencer, só quando ela existe. */
+export function diferenca(vence, pago) {
+  const d = vence && pago ? diasEntre(vence, pago) : 0;
+  return d ? `${plural(Math.abs(d), "dia", "dias")} ${d > 0 ? "depois" : "antes"} do vencimento` : "";
+}
+/** O dia em que foi digitado. Quem preenche é o app. */
+function diaLancado(l, dia) {
+  const sem = l && !l.lancado_em;
+  return h("dl", { class: "datas" }, h("div", {}, h("dt", {}, "Lançado em"), h("dd", {}, sem ? "Não registrado" : dma(l?.lancado_em ?? dia ?? estado.hoje), h("small", {}, sem ? "Foi lançado antes de o app guardar este dia" : "Preenchido pelo app"))));
+}
+
 /** Sem argumento, inclui. Com `l`, edita o que está no servidor. Com `pendente`, corrige um recusado. */
 export function janelaLancamento({ l, pendente, tipo: comecaEm } = {}) {
   const contas = contasAtivas();
@@ -90,122 +127,203 @@ export function janelaLancamento({ l, pendente, tipo: comecaEm } = {}) {
     avisar("Inclua uma conta antes do primeiro lançamento.");
     return janelaIncluirConta();
   }
-  if (l?.tipo === "ajuste") return janelaAjusteFeito(l);
-  const base = l ? {
-    tipo: l.tipo, valor: Math.abs(l.valor), data: l.data, descricao: l.descricao, categoria_id: l.categoria_id,
-    conta_id: l.tipo === "transferencia" && l.valor > 0 ? l.outra_conta_id : l.conta_id,
-    destino_id: l.tipo === "transferencia" ? (l.valor > 0 ? l.conta_id : l.outra_conta_id) : null,
-  } : pendente?.corpo ?? {};
+  if (l?.tipo === "ajuste") return pagamentoDeFatura(l);
+  const compra = Boolean(l?.compra_id), entrou = l?.tipo === "transferencia" && l.valor > 0;
+  const base = compra ? { tipo: "gasto", valor: l.valor_da_compra, data: l.data_da_compra, descricao: l.descricao, categoria_id: l.categoria_id, cartao_id: l.cartao_id, vezes: l.vezes }
+    : l ? { tipo: l.tipo, valor: Math.abs(l.valor), data: l.data, vencimento: l.vencimento, previsto: l.situacao === "previsto", agendado: Boolean(l.agendado), descricao: l.descricao, categoria_id: l.categoria_id, reembolso: Boolean(l.reembolso),
+      conta_id: entrou ? l.outra_conta_id : l.conta_id, destino_id: l.tipo === "transferencia" ? (entrou ? l.conta_id : l.outra_conta_id) : null }
+      : { ...pendente?.corpo };
   // Um código por janela aberta: tocar duas vezes em Salvar não grava duas vezes
   const pedido = crypto.randomUUID();
   base.terceiro = l?.terceiro || pendente?.corpo.terceiro || "";
-  let tipo = base.terceiro && !estado.semRede ? "transferencia" : base.tipo ?? comecaEm ?? "gasto", escolheu = Boolean(l || pendente), espera;
+  let tipo = base.terceiro && !estado.semRede ? "transferencia" : base.tipo ?? comecaEm ?? "gasto", forma = base.cartao_id ? "cartao" : "conta", modo = base.vezes > 1 ? "parcelado" : "vista";
+  let espera;
+  const daPessoa = new Set(); // as listas em que alguém já escolheu: o app não sugere por cima nem apaga
 
-  const valor = campoValor(base.valor), descricao = h("input", { autocomplete: "off", maxlength: 80, placeholder: "Ex.: Padaria", value: base.descricao ?? "" });
-  const data = h("input", { type: "date", value: base.data ?? estado.hoje, min: "2000-01-01", max: "2100-12-31" });
-  const conta = escolha(contas, base.conta_id), destino = escolha(contas, base.destino_id ?? contas.find((c) => String(c.id) !== conta.value)?.id);
-  const categoria = h("select", {}), dica = h("span", { class: "dica", role: "status" }), dicaData = h("span", { class: "dica", role: "status" });
-  const blocoCategoria = h("div", {}, campo("Categoria", categoria), dica), nomeConta = h("span", {});
-  const blocoDestino = campo("Para", destino), blocoConta = h("label", { class: "field" }, nomeConta, conta);
-  // Com internet, a transferência escolhe também o tipo de cada lado. Sem ela, só as contas que o aparelho conhece
-  const transfere = base.tipo === "transferencia", troca = !estado.semRede && trocaDeContas({ valor, data, corrigindo: Boolean(l), terceiro: base.terceiro, aoMudar: () => { escolheu = false; montar(); }, ...((transfere || base.terceiro) && { de_id: base.conta_id, para_id: base.destino_id }) });
+  const valor = campoValor(base.valor), descricao = h("input", { autocomplete: "off", maxlength: 80, value: base.descricao ?? "" });
+  // Gasto na conta e receita dizem a situação: o dia do pagamento ou do agendamento e o vencimento são campos separados
+  const simples = base.tipo === "transferencia" || base.terceiro, s = simples || !base.previsto ? "pago" : base.agendado ? "agendado" : "aberto";
+  const datas = campoSituacao({ tipo: base.tipo, s, pago: s === "pago" ? base.data : undefined, agendado: s === "agendado" ? base.data : undefined, vencimento: base.vencimento || (s === "aberto" ? base.data : undefined),
+    desde: s === "agendado" && base.data < estado.hoje ? base.data : undefined }, () => ver()), data = datas.campos.pago;
+  const daSituacao = h("h3", {}), resumo = h("div", { class: "entra", role: "status" }), dica = h("span", { class: "dica", role: "status" });
+  const osGastos = () => estado.categorias.filter((c) => c.tipo === "gasto" && (!c.arquivada || c.id === base.categoria_id)), gastos = osGastos(), origens = estado.categorias.filter((c) => c.tipo === "receita" && (!c.arquivada || c.id === base.categoria_id));
+  const ehReceita = base.tipo === "receita" && !base.reembolso;
+
+  // gasto: categoria e forma de pagamento
+  const categoria = escolha(gastos, base.tipo === "gasto" ? base.categoria_id : null, "Sem categoria"), novaCategoria = h("button", { type: "button", class: "link", onclick: () => janelaCategoria("gasto", null, (nova) => {
+    categoria.replaceChildren(h("option", { value: "" }, "Sem categoria"), ...osGastos().map((c) => h("option", { value: c.id }, c.nome)));
+    categoria.value = nova.id; daPessoa.add(categoria); dica.textContent = "";
+  }) }, "Nova categoria");
+  const blocoCategoria = h("div", {}, h("div", { class: "pair nova" }, campo("Categoria", categoria), !estado.semRede && novaCategoria), dica);
+  const contaDoGasto = escolha(contas, base.conta_id), cartao = h("select", {}), vezes = h("select", { class: "grade seis" }, Array.from({ length: 23 }, (_, k) => h("option", { value: k + 2 }, k + 2, h("span", {}, " vezes"))));
+  const daConta = h("div", {}, !l && h("p", { class: "apoio nota" }, "Débito, Pix, boleto ou dinheiro."), campo("Conta", contaDoGasto)), blocoVezes = campo("Parcelas", vezes), doCartao = h("div", {}), campoCartao = campo("Cartão", cartao);
+  const cadastrar = h("button", { type: "button", class: "link novo", onclick: () => janelaCartao(null, (id) => { listarCartoes(id); ver(); }) }, "Cadastrar cartão");
+  function listarCartoes(id) {
+    const lista = estado.cartoes.filter((c) => !c.arquivado || c.id === base.cartao_id);
+    cartao.replaceChildren(...lista.map((c) => h("option", { value: c.id }, c.nome)));
+    if (id && lista.some((c) => c.id === id)) cartao.value = id;
+    campoCartao.hidden = !lista.length;
+  }
+  listarCartoes(base.cartao_id);
+  if (base.vezes > 1) vezes.value = base.vezes;
+  doCartao.append(h("div", { class: "pair" }, campoCartao, !estado.semRede && !l && cadastrar), opcoes("Como pagou", [["vista", "À vista"], ["parcelado", "Parcelado"]], modo, (v) => { modo = v; ver(); }), blocoVezes);
+  const pagamento = h("div", { class: "forma" }, h("h3", {}, "Forma de pagamento"), !l && opcoes("Forma de pagamento", [["conta", "Sai da conta"], ["cartao", "Cartão de crédito"]], forma, (v) => { forma = v; ver(); }), daConta, doCartao);
+
+  // receita: de onde veio
+  const origem = h("select", {}, h("option", { value: "", disabled: !(l && !base.categoria_id) }, l && !base.categoria_id ? "Não informado" : "Escolha"), origens.map((c) => h("option", { value: c.id }, c.nome)), h("option", { value: REEMBOLSO }, "Reembolso"));
+  origem.value = base.reembolso ? REEMBOLSO : ehReceita ? base.categoria_id ?? "" : "";
+  const devolve = escolha(gastos, base.reembolso ? base.categoria_id : null, "Escolha"), blocoDevolve = campo("Devolve um gasto de", devolve), contaDaReceita = escolha(contas, base.conta_id), explica = h("p", { class: "apoio nota" });
+  const receita = h("div", {}, h("div", { class: "pair" }, campo("De onde veio", origem), campo("Entra em", contaDaReceita)), explica, blocoDevolve);
+
+  // transferência. Com internet, escolhe também o tipo de cada lado. Sem ela, só as contas que o aparelho conhece
+  const sai = escolha(contas, base.conta_id), destino = escolha(contas, base.destino_id ?? contas.find((c) => String(c.id) !== sai.value)?.id);
+  const troca = !estado.semRede && trocaDeContas({ valor, data, corrigindo: Boolean(l), terceiro: base.terceiro, aoMudar: () => { ver(); sugerir(); }, ...((base.tipo === "transferencia" || base.terceiro) && { de_id: base.conta_id, para_id: base.destino_id }) });
+  const transferencia = troca ? troca.el : h("div", { class: "pair" }, campo("De", sai), campo("Para", destino));
   /** O que vai para a conta de um terceiro é gasto: tem categoria. */
-  const comoGasto = () => tipo === "transferencia" && Boolean(troca) && troca.terceiro(), tipoDaCategoria = () => (comoGasto() ? "gasto" : tipo);
+  const comoGasto = () => tipo === "gasto" || (tipo === "transferencia" && Boolean(troca) && troca.terceiro());
+  const noCartao = () => tipo === "gasto" && forma === "cartao";
+  /** Transferência e cartão têm uma data só. O vencimento do cartão sai do cartão. */
+  const duasDatas = () => tipo !== "transferencia" && !noCartao(), dia = () => datas.dia();
 
-  function montar() {
-    const tr = tipo === "transferencia";
-    blocoCategoria.hidden = tr && !comoGasto();
-    blocoDestino.hidden = !tr || Boolean(troca);
-    blocoConta.hidden = tr && Boolean(troca);
-    if (troca) troca.el.hidden = !tr;
-    verData();
-    nomeConta.textContent = tr ? "De" : "Conta";
-    const lista = estado.categorias.filter((c) => c.tipo === tipoDaCategoria() && (!c.arquivada || c.id === base.categoria_id));
-    categoria.replaceChildren(...escolha(lista, null, "Sem categoria").children);
-    categoria.value = tipoDaCategoria() === base.tipo ? base.categoria_id ?? "" : "";
-    dica.textContent = "";
-    sugerir();
+  /** O que acontece com o saldo, antes de salvar. */
+  function contaFicaria(id, sinal) {
+    const c = contas.find((x) => String(x.id) === id), v = centavos(valor.value), aberta = c?.abertura?.mes;
+    if (l || !v || c?.saldo === undefined) return "";
+    if (aberta && dia() < `${aberta}-01`) return `O saldo de ${c.nome} já parte da abertura de ${nomeDoMes(aberta)}, e não muda.`;
+    return `${c.nome}: ${brl(c.saldo)} → ${brl(c.saldo + sinal * v)}`;
+  }
+  function explicarCartao() {
+    const c = estado.cartoes.find((x) => String(x.id) === cartao.value), v = centavos(valor.value), q = modo === "vista" ? 1 : Number(vezes.value);
+    if (!c) return [h("b", {}, "Nenhum cartão ainda"), "Cadastre um, com o dia do vencimento e o melhor dia de compra."];
+    if (data.value > estado.hoje) return [h("b", {}, "Escolha a data em que comprou"), "No cartão, a data não pode ser futura."];
+    // corrigir só o valor ou as parcelas não troca a fatura em que a compra já está
+    const ja = compra && c.id === base.cartao_id && data.value === base.data ? somarMes(l.fatura, 1 - l.parcela) : "", ficou = ja && ja !== vencimento(c, data.value).slice(0, 7);
+    const ps = parcelar(c, v, q, data.value, ja), antes = proximo(c.melhor, data.value).slice(0, 7) === data.value.slice(0, 7);
+    return [h("b", {}, `${q > 1 ? "A primeira entra" : "Entra"} na fatura que vence em ${dma(ps[0].vence)}`),
+      `${ficou ? "A compra continua na fatura em que já estava." : antes ? `A compra é antes do dia ${c.melhor}, o melhor dia: entra no próximo vencimento.` : `A compra é no melhor dia (${c.melhor}) ou depois dele: fica para o vencimento seguinte.`} O saldo da conta só muda quando você pagar a fatura.`,
+      h("span", { class: "linha-aviso" }, q > 1 ? "Cada parcela conta nos gastos do mês em que a fatura dela vence." : `Conta nos gastos de ${nomeDoMes(ps[0].vence.slice(0, 7))}, o mês em que a fatura vence.`),
+      q > 1 && v >= q && h("ul", {}, ps.slice(0, 3).map((p) => h("li", {}, h("span", {}, `${p.numero} de ${q}, vence em ${dma(p.vence)}`), h("span", {}, brl(p.valor)))),
+        q > 3 && h("li", {}, h("span", {}, `Mais ${q - 3}, até ${nomeDoMes(ps.at(-1).vence.slice(0, 7))} de ${ps.at(-1).vence.slice(0, 4)}`), h("span", {}, `${brl(ps[1].valor)} cada`)))];
+  }
+  function ver() {
+    const quando = dia(), futura = quando > estado.hoje, feito = datas.qual() === "pago", reembolso = origem.value === REEMBOLSO, tr = tipo === "transferencia";
+    blocoCategoria.hidden = !comoGasto();
+    pagamento.hidden = tipo !== "gasto"; daConta.hidden = noCartao(); doCartao.hidden = !noCartao(); blocoVezes.hidden = modo === "vista";
+    receita.hidden = tipo !== "receita"; blocoDevolve.hidden = !reembolso;
+    transferencia.hidden = !tr;
+    datas.pintar(tipo, noCartao() ? "Comprado em" : tr ? "Data" : "");
+    daSituacao.textContent = duasDatas() ? "Situação" : "Data";
+    descricao.placeholder = DICAS[tipo];
+    explica.textContent = reembolso ? "Devolve um gasto: diminui os gastos do mês, em vez de contar como receita." : ORIGENS[origem.selectedOptions[0]?.textContent] ?? "";
+    explica.hidden = !explica.textContent;
+    const linhas = (...l) => l.filter(Boolean).map((x) => h("span", { class: "linha-aviso" }, x)), receitaMesmo = tipo === "receita" && !reembolso;
+    const devolvido = reembolso && devolve.value && `Diminui os gastos em ${devolve.selectedOptions[0].textContent}. Não conta como receita.`;
+    const atraso = duasDatas() && feito && diferenca(datas.vence(), data.value), mes = quando && nomeDoMes(quando.slice(0, 7));
+    const textos = !quando ? [] : noCartao() ? explicarCartao()
+      : tr ? (!troca && futura ? [h("b", {}, "Fica previsto para essa data")] : [])
+      : !feito ? [...datas.explicar(), linhas(devolvido)]
+      : futura ? [h("b", {}, "Esta data ainda não chegou"), tipo === "receita" ? "Escolha A receber." : "Escolha Em aberto ou Agendado."]
+      : [h("b", {}, reembolso ? `Diminui os gastos de ${mes}` : `Conta ${receitaMesmo ? "nas receitas" : "nos gastos"} de ${mes}`), linhas(atraso && `${tipo === "receita" ? "Recebido" : "Pago"} ${atraso}.`, contaFicaria(tipo === "receita" ? contaDaReceita.value : contaDoGasto.value, tipo === "receita" ? 1 : -1), devolvido)];
+    resumo.replaceChildren(...h("div", {}, textos).childNodes);
   }
   function sugerir() {
     clearTimeout(espera);
-    if (escolheu || tipoDaCategoria() === "transferencia" || estado.semRede) return;
-    const texto = descricao.value.trim(), noTipo = tipoDaCategoria();
-    if (!texto) { categoria.value = ""; dica.textContent = ""; return; }
+    const qual = comoGasto() ? "gasto" : tipo, el = qual === "receita" ? origem : categoria;
+    if (daPessoa.has(el) || qual === "transferencia" || estado.semRede) return;
+    const texto = descricao.value.trim(), por = (id) => { el.value = id ?? ""; if (!el.value) el.value = ""; dica.textContent = id && el === categoria ? "Sugerida pelos lançamentos anteriores" : ""; ver(); };
+    if (!texto) return por(null);
     espera = setTimeout(async () => {
-      const r = await api("GET", `sugestao?${new URLSearchParams({ tipo: noTipo, descricao: texto })}`).catch(() => null);
-      if (!r || escolheu || noTipo !== tipoDaCategoria() || texto !== descricao.value.trim()) return;
-      categoria.value = r.categoria_id ?? "";
-      dica.textContent = r.categoria_id ? "Sugerida pelos lançamentos anteriores" : "";
+      const r = await api("GET", `sugestao?${new URLSearchParams({ tipo: qual, descricao: texto })}`).catch(() => null);
+      if (r && !daPessoa.has(el) && qual === (comoGasto() ? "gasto" : tipo) && texto === descricao.value.trim()) por(r.categoria_id);
     }, 250);
   }
-  const verData = () => { dicaData.textContent = data.value > estado.hoje && !(troca && tipo === "transferencia") ? "Data futura: fica previsto até você confirmar" : ""; };
-  categoria.addEventListener("change", () => { escolheu = true; dica.textContent = ""; });
+  if (l || pendente) daPessoa.add(ehReceita || base.reembolso ? origem : categoria);
+  for (const el of [categoria, origem]) el.addEventListener("change", () => { daPessoa.add(el); dica.textContent = ""; });
+  // a conta escolhida continua a mesma quando a pessoa troca o tipo
+  for (const el of [contaDoGasto, contaDaReceita, sai]) el.addEventListener("change", () => { for (const x of [contaDoGasto, contaDaReceita, sai]) x.value = el.value; });
+  for (const el of [valor, contaDoGasto, contaDaReceita, origem, devolve, cartao, vezes]) { el.addEventListener("input", ver); el.addEventListener("change", ver); }
   descricao.addEventListener("input", sugerir);
-  data.addEventListener("input", verData);
+  const tipos = !l && opcoes("Tipo", ["gasto", "receita", "transferencia"].map((t) => [t, NOMES_DE_TIPO[t]]), tipo, (t) => { tipo = t; ver(); sugerir(); });
+  ver();
 
-  const tipos = !l && opcoes("Tipo", ["gasto", "receita", "transferencia"].map((t) => [t, NOMES_DE_TIPO[t]]), tipo, (t) => { tipo = t; escolheu = false; montar(); });
-  montar();
-  verData();
+  const falhar = (texto, el) => { el.focus(); throw new Error(texto); };
+  /** Grava a transferência pelos tipos das contas. Devolve as pontas quando ela pode ir pelo caminho comum, que espera no aparelho. */
+  async function salvarTroca(comum) {
+    const { texto, ...pontas } = troca.ler(), { de, para, terceiro } = pontas, categoria_id = terceiro && categoria.value ? Number(categoria.value) : null;
+    if (l) {
+      await api("PUT", `transferencias/${l.id}`, { ...pontas, ...comum, categoria_id });
+      return mudar(() => {}, `${comum.descricao || terceiro || "Transferência"}: mudança salva`);
+    }
+    if (terceiro && de.conta_id) { // gasto comum com o nome de quem recebeu: também espera no aparelho se a internet cair
+      await salvarNovo({ ...comum, conta_id: de.conta_id, destino_id: null, categoria_id, terceiro, tipo: "gasto", pedido, previsto: comum.data > estado.hoje }, comum.descricao || `Para ${terceiro}`);
+    } else if (terceiro || !de.conta_id || !para.conta_id || para.tipo) await gravarTransferencia({ ...pontas, ...comum, categoria_id, pedido }, `${brl(comum.valor)} ${texto}`);
+    else return { conta_id: de.conta_id, destino_id: para.conta_id }; // as duas já existem: se a internet cair agora, fica guardado no aparelho
+    if (pendente) await descartar(pendente.pedido);
+    return null;
+  }
 
   async function salvar() {
-    const tr = tipo === "transferencia";
-    const corpo = {
-      valor: centavos(valor.value), data: data.value, descricao: descricao.value.trim(), conta_id: Number(conta.value),
-      destino_id: tr ? Number(destino.value) : null, categoria_id: tr || !categoria.value ? null : Number(categoria.value),
-    };
-    const falhar = (texto, el) => { el.focus(); throw new Error(texto); };
-    if (!corpo.valor) falhar("Digite um valor maior que zero.", valor);
-    if (!corpo.data) falhar("Escolha a data.", data);
-    if (tr && troca) {
-      const { texto, ...pontas } = troca.ler(), { de, para, terceiro } = pontas, categoria_id = terceiro && categoria.value ? Number(categoria.value) : null;
-      const comum = { ...pontas, categoria_id, valor: corpo.valor, data: corpo.data, descricao: corpo.descricao };
-      if (l) {
-        await api("PUT", `transferencias/${l.id}`, comum);
-        return mudar(() => {}, `${corpo.descricao || terceiro || "Transferência"}: mudança salva`);
-      }
-      if (terceiro && de.conta_id) { // gasto comum com o nome de quem recebeu: também espera no aparelho se a internet cair
-        await salvarNovo({ valor: corpo.valor, data: corpo.data, descricao: corpo.descricao, conta_id: de.conta_id, destino_id: null, categoria_id, terceiro, tipo: "gasto", pedido, previsto: corpo.data > estado.hoje }, corpo.descricao || `Para ${terceiro}`);
-        if (pendente) await descartar(pendente.pedido);
-        return;
-      }
-      if (terceiro || !de.conta_id || !para.conta_id || para.tipo) {
-        await gravarTransferencia({ ...comum, pedido }, `${brl(corpo.valor)} ${texto}`);
-        if (pendente) await descartar(pendente.pedido);
-        return;
-      }
-      Object.assign(corpo, { conta_id: de.conta_id, destino_id: para.conta_id }); // as duas já existem: se a internet cair agora, fica guardado no aparelho
+    const comum = { valor: centavos(valor.value), data: dia(), descricao: descricao.value.trim() };
+    if (!comum.valor) falhar("Digite um valor maior que zero.", valor);
+    datas.conferir();
+    const agora = datas.qual(), situacao = duasDatas() && { previsto: agora !== "pago", agendado: agora === "agendado", ...(agora !== "aberto" && { vencimento: datas.vence() }) };
+    let corpo;
+    if (tipo === "transferencia") {
+      const pontas = troca ? await salvarTroca(comum) : { conta_id: Number(sai.value), destino_id: Number(destino.value) };
+      if (typeof pontas !== "object") return pontas;
+      if (!pontas) return;
+      if (!pontas.conta_id) falhar("Escolha a conta.", sai);
+      if (!pontas.destino_id) falhar("Escolha a conta de destino.", destino);
+      if (pontas.conta_id === pontas.destino_id) falhar("Escolha duas contas diferentes.", destino);
+      corpo = { ...comum, ...pontas, categoria_id: null };
+    } else if (tipo === "receita") {
+      const reembolso = origem.value === REEMBOLSO, escolhida = reembolso ? devolve.value : origem.value;
+      if (!escolhida && !(l && !reembolso && !base.categoria_id)) falhar(reembolso ? "Escolha qual gasto foi devolvido." : "Escolha de onde veio.", reembolso ? devolve : origem);
+      if (!contaDaReceita.value) falhar("Escolha a conta.", contaDaReceita);
+      corpo = { ...comum, conta_id: Number(contaDaReceita.value), categoria_id: Number(escolhida) || null, reembolso };
+    } else if (noCartao()) {
+      if (!cartao.value) falhar("Cadastre um cartão para continuar.", cadastrar);
+      if (comum.data > estado.hoje) falhar("A compra no cartão não pode ter data futura.", data);
+      corpo = { ...comum, cartao_id: Number(cartao.value), vezes: modo === "vista" ? 1 : Number(vezes.value), categoria_id: Number(categoria.value) || null };
+      if (comum.valor < corpo.vezes) falhar("O valor é baixo demais para dividir assim.", valor);
+    } else {
+      if (!contaDoGasto.value) falhar("Escolha a conta.", contaDoGasto);
+      corpo = { ...comum, conta_id: Number(contaDoGasto.value), categoria_id: Number(categoria.value) || null };
+      if (base.terceiro) corpo.terceiro = base.terceiro;
     }
-    if (!corpo.conta_id) falhar("Escolha a conta.", conta);
-    if (tr && !corpo.destino_id) falhar("Escolha a conta de destino.", destino);
-    if (tr && corpo.conta_id === corpo.destino_id) falhar("Escolha duas contas diferentes.", destino);
-    const nome = corpo.descricao || NOMES_DE_TIPO[tipo];
+    Object.assign(corpo, situacao);
+    const nome = corpo.descricao || (tipo === "receita" ? origem.selectedOptions[0].textContent : NOMES_DE_TIPO[tipo]);
     if (l) {
-      await api("PUT", `lancamentos/${l.id}`, corpo);
+      await api("PUT", compra ? `compras/${l.compra_id}` : `lancamentos/${l.id}`, corpo);
       return mudar(() => {}, `${nome}: mudança salva`);
     }
-    if (base.terceiro && tipo === "gasto") corpo.terceiro = base.terceiro;
-    await salvarNovo({ ...corpo, tipo, pedido, previsto: corpo.data > estado.hoje }, nome);
+    await salvarNovo({ previsto: corpo.data > estado.hoje, ...corpo, tipo, pedido, ...(base.lancado_em && { lancado_em: base.lancado_em }) }, nome);
     if (pendente) await descartar(pendente.pedido);
   }
 
   janela({
-    titulo: l ? `Editar ${NOMES_DE_TIPO[tipo].toLowerCase()}` : pendente ? "Corrigir lançamento" : "Incluir lançamento",
+    titulo: compra ? "Editar compra no cartão" : l ? `Editar ${NOMES_DE_TIPO[tipo].toLowerCase()}` : pendente ? "Corrigir lançamento" : "Incluir lançamento",
     campos: [
-      pendente && h("p", { class: "erro" }, pendente.erro), tipos, campo("Valor em reais", valor), campo("Descrição", descricao), troca && troca.el, blocoCategoria,
-      h("div", { class: "pair" }, blocoConta, blocoDestino, campo("Data", data)), dicaData,
+      pendente && h("p", { class: "erro" }, pendente.erro), tipos, campo("Valor em reais", valor), campo("Descrição", descricao),
+      receita, transferencia, blocoCategoria, pagamento,
+      h("div", { class: "forma" }, daSituacao, datas.el), resumo, diaLancado(l, base.lancado_em),
     ],
     salvar,
-    excluir: l ? { rotulo: "Excluir", acao: () => excluirLancamento(l) } : pendente && { rotulo: "Descartar", acao: () => descartar(pendente.pedido) },
+    excluir: l ? { rotulo: "Excluir", acao: () => (compra ? excluirCompra(l) : excluirLancamento(l)) } : pendente && { rotulo: "Descartar", acao: () => descartar(pendente.pedido) },
   });
   if (!l) valor.focus();
 }
 
+const excluirCompra = (l) => mudar(() => api("DELETE", `compras/${l.compra_id}`), `${l.descricao || "Compra"}: excluída${l.vezes > 1 ? `, com as ${l.vezes} parcelas` : ""}`,
+  () => api("POST", `compras/${l.compra_id}/restaurar`));
 const excluirLancamento = (l) => mudar(() => api("DELETE", `lancamentos/${l.id}`), `${l.descricao || NOMES_DE_TIPO[l.tipo]}: excluído`,
   () => api("POST", `lancamentos/${l.id}/restaurar`));
 
-function janelaAjusteFeito(l) {
+export function pagamentoDeFatura(l) {
   janela({
-    titulo: "Ajuste de saldo", campos: h("p", { class: "apoio" }, `${brl(l.valor)} em ${l.conta}, no dia ${ddmm(l.data)}. Não conta como gasto nem receita.`),
+    titulo: l.fatura ? "Pagamento de fatura" : "Ajuste de saldo",
+    campos: [h("p", { class: "apoio nota" }, l.fatura ? `${brl(-l.valor)} de ${l.conta}, ${l.situacao === "previsto" ? "agendado para" : "no dia"} ${ddmm(l.data)}. Cartão ${l.cartao}, fatura de ${nomeDoMes(l.fatura)}. Não conta como gasto de novo, porque as compras já contaram.`
+      : `${brl(l.valor)} em ${l.conta}, no dia ${ddmm(l.data)}. Não conta como gasto nem receita.`), diaLancado(l)],
     excluir: { rotulo: "Excluir", acao: () => excluirLancamento(l) },
   });
 }
@@ -228,7 +346,7 @@ export const TIPOS_DE_CONTA = [["corrente", "Conta corrente"], ["carteira", "Din
 export function janelaIncluirConta(acoes) {
   const quem = camposDaConta(null, acoes ?? { titulares: [...new Set(contasAtivas().map((x) => x.titular).filter(Boolean))] });
   const tipos = secaoDeTipos([], { nova: true }), saldo = campoValor(0), data = h("input", { type: "date", max: estado.hoje, min: "2000-01-01", value: estado.hoje });
-  const soCarteira = h("div", {}, campo("Saldo em reais", saldo), campo("Data desse saldo", data));
+  const soCarteira = h("div", {}, campo("Saldo em reais", saldo), campo("Data desse saldo", comCalendario(data, estado.hoje)));
   const oQue = opcoes("O que é", [[false, "Banco"], [true, "Dinheiro em espécie"]], false, mostrar);
   function mostrar(sim) { quem.carteira(sim); tipos.el.hidden = sim; soCarteira.hidden = !sim; }
   mostrar(false);
@@ -256,7 +374,7 @@ export function janelaDetalhes(c, receber) {
     campos: [
       h("p", { class: "apoio" }, c.nome), campo("Tipo", tipo), grupo("Uso", uso), conectada && grupo("Já aparece nos investimentos conectados?", conectada),
       c.abertura ? h("p", { class: "nota apoio" }, `O saldo parte da abertura de ${nomeDoMes(c.abertura.mes)}: ${brl(c.abertura.saldo)}. Para mudar, escolha o mês em Contas e toque em Corrigir este mês.`)
-        : [h("p", { class: "nota apoio" }, "Saldo no dia em que a conta começou no app:"), saldo.campos, campo("Data do saldo inicial", data)],
+        : [h("p", { class: "nota apoio" }, "Saldo no dia em que a conta começou no app:"), saldo.campos, campo("Data do saldo inicial", comCalendario(data, estado.hoje))],
       h("button", { type: "button", class: "link", onclick: (e) => { e.target.closest("dialog").close(); janelaAjuste(c); } }, "Ajustar saldo"),
     ],
     async salvar() {
@@ -282,23 +400,72 @@ export function janelaAjuste(c) {
 
 // ---------- categoria ----------
 
-export function janelaCategoria(tipo, c) {
-  const nomesDasCores = ["Ameixa", "Petróleo", "Oliva", "Rosa", "Violeta", "Café", "Grafite"];
-  let cor = c?.cor ?? estado.cores[0];
-  const nome = h("input", { autocomplete: "off", maxlength: 60, value: c?.nome ?? "" });
-  const cores = h("div", { class: "cores", role: "group", "aria-label": "Cor" }, estado.cores.map((x, i) =>
-    h("button", { type: "button", "aria-label": nomesDasCores[i], "aria-pressed": String(x === cor), vars: { "--c": x }, onclick: (e) => {
-      cor = x;
-      for (const b of cores.children) b.setAttribute("aria-pressed", String(b === e.currentTarget));
-    } })));
-  janela({
-    titulo: `${c ? "Editar" : "Incluir"} categoria de ${tipo}`, campos: [campo("Nome", nome), grupo("Cor", cores)],
-    async salvar() {
-      if (!nome.value.trim()) { nome.focus(); throw new Error("Dê um nome para a categoria."); }
-      await api(c ? "PUT" : "POST", c ? `categorias/${c.id}` : "categorias", { nome: nome.value, cor, ...(!c && { tipo }) });
-      return mudar(() => {}, `${nome.value.trim()}: categoria salva`);
+const NOMES_DAS_CORES = ["Azul", "Dourado", "Violeta", "Terracota", "Verde", "Rosa", "Turquesa", "Marrom", "Lilás", "Oliva", "Marinho", "Vermelho", "Cinza"];
+export const nomeDaCor = (c) => NOMES_DAS_CORES[estado.cores.indexOf(c)] ?? "Cor montada por você";
+
+/** Matiz e claridade viram um código. A força é fixa, para nenhuma categoria gritar. */
+function codigoDaCor(matiz, claro) {
+  const l = claro / 100, a = 0.48 * Math.min(l, 1 - l);
+  return `#${[0, 8, 4].map((n) => { const k = (n + matiz / 30) % 12; return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))).toString(16).padStart(2, "0"); }).join("")}`;
+}
+function matizEClaridade(cor) {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(cor.slice(i, i + 2), 16) / 255), M = Math.max(r, g, b), m = Math.min(r, g, b), d = M - m;
+  return [d ? Math.round(60 * (M === r ? ((g - b) / d + 6) % 6 : M === g ? (b - r) / d + 2 : (r - g) / d + 4)) : 0, Math.round((M + m) * 50)];
+}
+
+/** As cores prontas e uma montada pela pessoa. Devolve `{ el, ler }`; `ler` lança erro se o código não serve. */
+function escolhaDeCor(tipo, c, nome) {
+  const dona = (x) => estado.categorias.find((y) => y.tipo === tipo && !y.arquivada && y.cor === x && y.id !== c?.id);
+  let cor = c?.cor ?? estado.cores.find((x) => !dona(x)) ?? estado.cores[0], livre = !estado.cores.includes(cor);
+  const matiz = h("input", { type: "range", class: "matiz", min: 0, max: 359 }), claro = h("input", { type: "range", class: "claro", min: 30, max: 75 }), codigo = h("input", { autocomplete: "off", maxlength: 7, spellcheck: "false" });
+  const diz = h("p", { class: "diz-cor", role: "status" }), amostra = h("div"), lerCodigo = () => codigo.value.trim().toLowerCase().replace(/^#?/, "#");
+  const montar = h("div", { class: "montar" }, campo("Cor", matiz), h("div", { class: "pair" }, campo("Mais escura ou mais clara", claro), campo("Código", codigo)));
+  const prontas = estado.cores.map((x, i) => h("button", { type: "button", class: dona(x) && "usada", "aria-label": dona(x) ? `${NOMES_DAS_CORES[i]}, já usada em ${dona(x).nome}` : NOMES_DAS_CORES[i], vars: { "--c": x }, onclick: () => { cor = x; livre = false; ver(); } }));
+  const outra = h("button", { type: "button", class: "outra", "aria-label": "Outra cor", onclick: () => { livre = true; acertar(); ver(); } });
+  const acertar = () => { [matiz.value, claro.value] = matizEClaridade(cor); codigo.value = cor; };
+  function ver() {
+    const d = dona(cor);
+    amostra.replaceChildren(h("span", { class: "tag", vars: { "--c": cor } }, nome.value.trim() || "Como fica"));
+    diz.textContent = `${nomeDaCor(cor)}${d ? `. Já é a cor de ${d.nome}: as duas ficam iguais no gráfico.` : ""}`;
+    montar.hidden = !livre;
+    claro.style.setProperty("--m", matiz.value);
+    outra.style.setProperty("--c", livre ? cor : "transparent");
+    prontas.forEach((b, i) => b.setAttribute("aria-pressed", String(!livre && estado.cores[i] === cor)));
+    outra.setAttribute("aria-pressed", String(livre));
+  }
+  for (const e of [matiz, claro]) e.addEventListener("input", () => { cor = codigoDaCor(Number(matiz.value), Number(claro.value)); codigo.value = cor; ver(); });
+  codigo.addEventListener("input", () => { const x = lerCodigo(); if (/^#[0-9a-f]{6}$/.test(x)) { cor = x; [matiz.value, claro.value] = matizEClaridade(x); ver(); } });
+  nome.addEventListener("input", ver);
+  acertar();
+  ver();
+  return {
+    el: h("div", { class: "forma" }, h("h3", {}, "Cor"), h("div", { class: "cores", role: "group", "aria-label": "Cor" }, prontas, outra), montar, diz, amostra),
+    ler() {
+      if (livre && lerCodigo() !== cor) { codigo.focus(); throw new Error("O código tem # e 6 letras ou números, como #60a2d8."); }
+      return cor;
     },
-    excluir: c && { rotulo: "Arquivar", acao: () => mudar(() => api("POST", `categorias/${c.id}/arquivar`), `${c.nome}: arquivada`, () => api("POST", `categorias/${c.id}/reativar`)) },
+  };
+}
+
+/** Só a categoria sem lançamentos sai. Desfazer cria outra igual. */
+export const excluirCategoria = (c) => mudar(() => api("DELETE", `categorias/${c.id}`), `${c.nome}: categoria excluída`, async () => {
+  const nova = await api("POST", "categorias", { nome: c.nome, cor: c.cor, tipo: c.tipo });
+  if (c.arquivada) await api("POST", `categorias/${nova.id}/arquivar`);
+});
+
+/** `aoSalvar` recebe a categoria nova: é como a janela de lançamento já a deixa escolhida. */
+export function janelaCategoria(tipo, c, aoSalvar) {
+  const nome = h("input", { autocomplete: "off", maxlength: 60, placeholder: tipo === "gasto" ? "Ex.: Pets" : "Ex.: Pensão", value: c?.nome ?? "" }), cores = escolhaDeCor(tipo, c, nome);
+  janela({
+    titulo: `${c ? "Editar" : "Incluir"} categoria de ${tipo}`, campos: [campo("Nome", nome), cores.el, c && h("p", { class: "apoio nota" }, c.usos ? `Tem ${plural(c.usos, "lançamento", "lançamentos")}. Por isso, só dá para arquivar.` : "Não tem lançamentos: pode ser excluída.")],
+    async salvar() {
+      const cor = cores.ler();
+      if (!nome.value.trim()) { nome.focus(); throw new Error("Dê um nome para a categoria."); }
+      const nova = await api(c ? "PUT" : "POST", c ? `categorias/${c.id}` : "categorias", { nome: nome.value, cor, ...(!c && { tipo }) });
+      await mudar(() => {}, `${nome.value.trim()}: categoria salva`);
+      aoSalvar?.(nova);
+    },
+    excluir: c && (c.usos === 0 ? { rotulo: "Excluir", acao: () => excluirCategoria(c) } : { rotulo: "Arquivar", acao: () => mudar(() => api("POST", `categorias/${c.id}/arquivar`), `${c.nome}: arquivada`, () => api("POST", `categorias/${c.id}/reativar`)) }),
   });
   if (!c) nome.focus();
 }

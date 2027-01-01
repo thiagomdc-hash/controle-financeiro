@@ -33,7 +33,7 @@ def _inicial(con, usuario: int, i: dict, mes: str, desde: str) -> tuple[int | No
     if mes in i["aberturas"]:
         return i["aberturas"][mes], True, dia1
     antes = max((m for m in i["aberturas"] if m < mes), default=None)
-    if c and not antes:
+    if c and (not antes or f"{antes}-01" < c["data_inicial"]):  # a conta começou depois: o saldo antigo da planilha já não vale
         if c["data_inicial"][:7] > mes:
             return None, False, dia1
         comecou = c["data_inicial"][:7] == mes

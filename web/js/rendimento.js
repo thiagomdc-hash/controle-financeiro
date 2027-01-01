@@ -52,7 +52,7 @@ function janelaDoInvestimento(i) {
 
 /** Zero também é saldo: quem resgatou tudo precisa poder dizer. Apagar o zero deixa o campo vazio. */
 function campoSaldo(inicial) {
-  const texto = (c) => partes(c).join(","), el = h("input", { inputmode: "numeric", autocomplete: "off", placeholder: "0,00", value: inicial === null ? "" : texto(inicial) });
+  const texto = (c) => partes(c).join(","), el = h("input", { type: inicial && valoresEscondidos() ? "password" : "text", inputmode: "numeric", autocomplete: "off", placeholder: "0,00", value: inicial === null ? "" : texto(inicial) });
   let antes = el.value;
   el.addEventListener("input", () => { const c = centavos(el.value); el.value = c || (/\d/.test(el.value) && antes !== "0,00") ? texto(c) : ""; antes = el.value; });
   return el;

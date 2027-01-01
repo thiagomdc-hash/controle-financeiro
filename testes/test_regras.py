@@ -79,7 +79,7 @@ def test_previsto_nao_vira_realizado_sozinho(con, ana, relogio):
     l = lancar(con, ana, c, 5000, data="2027-03-31")
     relogio["dia"] = date(2027, 4, 2)
     assert saldo(con, ana, c) == 100000
-    assert regras.confirmar_lancamento(con, ana, l["id"])["data"] == "2027-03-31"
+    assert regras.confirmar_lancamento(con, ana, l["id"])["data"] == "2027-04-02"  # o dia em que foi pago
 
 
 def test_previsto_enviado_depois_da_data_continua_previsto(con, ana):
@@ -176,6 +176,37 @@ def test_categoria_arquivada_mantem_historico(con, ana):
     regras.editar_lancamento(con, ana, l["id"], dict(valor=5, data="2027-03-18", descricao="", conta_id=c, destino_id=None, categoria_id=cat))
     with pytest.raises(Recusa):
         lancar(con, ana, c, categoria_id=cat)
+
+
+def test_categoria_so_sai_sem_lancamentos(con, ana, bia):
+    c, nova = conta(con, ana), regras.criar_categoria(con, ana, dict(nome="Pets", cor="#73753a", tipo="gasto"))["id"]
+    usos = lambda: next((k["usos"] for k in regras.listar_categorias(con, ana) if k["id"] == nova), None)
+    assert usos() == 0
+    l = lancar(con, ana, c, categoria_id=nova)
+    assert usos() == 1
+    with pytest.raises(Recusa, match="tem 1 lançamento"):
+        regras.excluir_categoria(con, ana, nova)
+    with pytest.raises(Recusa):
+        regras.excluir_categoria(con, bia, nova)
+    regras.excluir_lancamento(con, ana, l["id"])
+    regras.excluir_categoria(con, ana, nova)
+    assert usos() is None
+    regras.restaurar_lancamento(con, ana, l["id"])  # quem volta da lixeira volta sem categoria
+    assert regras.listar_lancamentos(con, ana)["itens"][0]["categoria"] is None
+
+
+def test_previsto_e_compra_no_cartao_seguram_a_categoria(con, ana):
+    from app import cartoes
+    c, nova = conta(con, ana), regras.criar_categoria(con, ana, dict(nome="Pets", cor="#73753a", tipo="gasto"))["id"]
+    k = cartoes.criar(con, ana, dict(nome="Roxo", vence=10, melhor=3, conta_id=c))["id"]
+    x = cartoes.comprar(con, ana, dict(cartao_id=k, valor=900, data="2027-03-18", descricao="Ração", categoria_id=nova, vezes=3, pedido=None))
+    with pytest.raises(Recusa, match="tem 1 lançamento"):  # três parcelas, uma compra
+        regras.excluir_categoria(con, ana, nova)
+    cartoes.excluir_compra(con, ana, x["id"])
+    lancar(con, ana, c, categoria_id=nova, previsto=True)
+    regras.arquivar_categoria(con, ana, nova, True)
+    with pytest.raises(Recusa, match="tem 1 lançamento"):
+        regras.excluir_categoria(con, ana, nova)
 
 
 def test_categoria_precisa_combinar_com_o_tipo(con, ana):

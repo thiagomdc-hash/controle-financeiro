@@ -6,6 +6,7 @@ App pessoal de finanças. Leia antes de mexer:
 - `docs/plano-indicadores.md`: regras e fontes da aba Indicadores.
 - `docs/plano-investimentos.md`: regras e segurança dos investimentos pelo Belvo e pelo Pluggy.
 - `docs/plano-historico.md`: regras do histórico de saldos mensais.
+- `docs/plano-cartao.md`: regras do cartão, da receita, da transferência e dos titulares.
 - `DESIGN.md`: o visual. Nada de cor, tamanho ou sombra fora dele.
 - `README.md`: como rodar, testar, publicar e restaurar.
 
@@ -25,7 +26,7 @@ App pessoal de finanças. Leia antes de mexer:
 ## Testes
 ```powershell
 .venv\Scripts\python -m pytest -q -n 4
-node --test testes/fila.test.mjs
+node --test testes/fila.test.mjs testes/cartoes.test.mjs
 ```
 
 ## Decisões que não estão no código
@@ -50,11 +51,20 @@ Em 31/12/2026:
 - **Curva do tempo** (escolhe o período em Contas, no lugar da fileira de anos): programada, com testes. Aprovada em 01/01/2027. No ar desde 01/01/2027.
 - **Contas cadastradas** (nome, titular, agência, número e desde quando a conta parou ou voltou): programada na ramificação `feat/contas-cadastradas`, com testes. Aprovada em 01/01/2027. No ar desde 01/01/2027. Cada titular tem um marcador com cor e letras, modelo 1 da prévia.
 - **Ícones do símbolo** (menu e topo em traço, com cor só na tela aberta): programados na mesma ramificação, com testes. Aprovados em 01/01/2027. No ar desde 01/01/2027.
-- **Bancos no cadastro** (lista com ícone, duas contas no mesmo banco, apelido e N/A, com uma linha por conta): programados na ramificação `feat/bancos-no-cadastro`, com testes. Modelo "Lista" escolhido em 01/01/2027, no lugar do agrupado por banco. No ar desde 01/01/2027. A lista vem em `app/bancos.zip` e se atualiza uma vez por semana. Para refazer o arquivo: `python -m app.bancos`. Quem não é banco (BrasilPrev, Clear, seguradoras, cripto) vem com ícone em `app/outras.zip`, feito à mão com o ícone de cada app na loja da Apple. Ainda não publicado.
+- **Bancos no cadastro** (lista com ícone, duas contas no mesmo banco, apelido e N/A, com uma linha por conta): programados na ramificação `feat/bancos-no-cadastro`, com testes. Modelo "Lista" escolhido em 01/01/2027, no lugar do agrupado por banco. No ar desde 01/01/2027. A lista vem em `app/bancos.zip` e se atualiza uma vez por semana. Para refazer o arquivo: `python -m app.bancos`. Quem não é banco (BrasilPrev, Clear, seguradoras, cripto) vem com ícone em `app/outras.zip`, feito à mão com o ícone de cada app na loja da Apple. No ar desde 01/01/2027.
 - **Tipos da conta e transferência** (conta corrente, poupança e investimento no mesmo cadastro, com o botão Transferir): programados na mesma ramificação, com testes. Aprovados na prévia em 01/01/2027, inclusive para as contas da planilha: a parte do banco vira conta do app na primeira transferência, e a abertura seguinte volta a valer. Depois do teste da pessoa: conta e tipo em dois campos, aporte e resgate, e conta de terceiro (só a saída, com o nome). No ar desde 01/01/2027.
 - **Investimentos e rendimento** (total aplicado, aportes, resgates e rendimento por mês, e o total com todos os bancos): programados na ramificação `feat/rendimento`, com testes. Aprovados na prévia em 01/01/2027. No ar desde 01/01/2027.
 - **Painel de Hoje** (executivo no computador, lista no celular, com comparação com o mês anterior): programado na mesma ramificação, com testes. Modelos escolhidos na prévia em 01/01/2027. No ar desde 01/01/2027.
-- **Ajustes em Contas** (R$ 0,00 no lugar de vazio, ícones de quem não é banco e lista de titulares no visual do app): programados na ramificação `feat/zero-nas-contas`, com testes. Pedidos em 01/01/2027. Ainda não publicados.
+- **Ajustes em Contas** (R$ 0,00 no lugar de vazio, ícones de quem não é banco e lista de titulares no visual do app): programados na ramificação `feat/zero-nas-contas`, com testes. Pedidos em 01/01/2027. No ar desde 01/01/2027.
+- **Lançamento completo** (forma de pagamento, cartões, faturas, parcelas, origem da receita, finalidade da transferência, Titulares, Lançamentos em colunas, e listas e calendário no visual do app): programado na ramificação `feat/lancamento-completo`, com testes. Prévias aprovadas em 01/01/2027. Falta a pessoa testar e publicar. No celular, a lista e o calendário são os do aparelho.
+- **Gastos previstos em Hoje** (pago e previsto colados no gráfico, com tracejado, e Total do mês na tabela): programado na mesma ramificação, com testes. Modelo "Coladas" escolhido na prévia em 01/01/2027. Falta publicar.
+- **Datas e cores** (pago em, vence em e lançado em; 13 cores prontas ou montada, com a cor da categoria no gráfico): programadas na mesma ramificação, com testes. Prévia aprovada em 01/01/2027. Falta a pessoa testar e publicar. A migração 014 troca as sete cores antigas pelas parecidas da lista nova.
+- **Agenda e agendado** (situação em aberto, agendado ou pago, e a agenda do mês em Lançamentos com filtro por situação): programados na mesma ramificação, com testes. Agenda escolhida na prévia para o computador e modelo "Compacta" para o celular, em 01/01/2027. Falta a pessoa testar e publicar. A migração 015 guarda o agendamento.
+- **Projeção nos Indicadores** (dólar, Selic, IPCA e IGP-M até o fim do próximo ano, pelo boletim Focus): programada na mesma ramificação, com testes. Modelo "Colunas com futuro" escolhido na prévia em 01/01/2027. Falta a pessoa testar e publicar.
+- **Cartão em Hoje** (valor da fatura informado, compras dentro dele, gasto contado no mês em que a fatura vence, e o gráfico com as três seguintes): programado na mesma ramificação, com testes (`testes/test_fatura.py` e `testes/test_navegador_fatura.py`). Modelo "Tudo junto" escolhido na prévia em 01/01/2027. Falta a pessoa testar e publicar. A migração 016 guarda o valor informado.
+- **Saldos e contas em Hoje** (patrimônio dividido, evolução das aberturas e contas com ícone, com as zeradas recolhidas): programado na mesma ramificação, com testes (`testes/test_navegador_saldos.py`). Modelo "Painel" escolhido na prévia em 01/01/2027. Gastos e Resultado do mês passaram a mostrar o mês inteiro, com o previsto. Falta a pessoa testar e publicar.
+- **Padrão de cores** (o que não é categoria nem titular usa uma família só, `--valor`): programado na mesma ramificação, com testes (`testes/test_cores.py`), em 01/01/2027. Bronze escolhido em 01/01/2027, depois de ver no app. Falta publicar.
+- **Revisão geral** (segurança, dinheiro e telas): achados corrigidos na mesma ramificação, com testes (`testes/test_revisao.py` e `testes/test_navegador_revisao.py`), em 01/01/2027. Inclui o total aplicado, que somava o saldo antigo de um banco que saiu da planilha. Falta a pessoa testar e publicar. As cópias continuam só no servidor.
 - **Tela de entrada** no padrão do Orbita (símbolo, nome e botão do Google com contorno): programada, com testes. No ar desde 01/01/2027.
 - **Nome FinUP:** trocado no código e na stack.
 - **Versão do app:** aparece no fim de Ajustes e na tela de entrada. O código e a data saem dos arquivos, sem número para trocar à mão.

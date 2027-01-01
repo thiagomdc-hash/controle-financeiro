@@ -70,7 +70,7 @@ def test_entrar_e_ver_inicio(ana):
     cookie = ana.ultima.headers["set-cookie"]
     assert "__Host-sessao=" in cookie and "HttpOnly" in cookie and "Secure" in cookie and "samesite=lax" in cookie.lower()
     d = ana.get("/api/inicio").json()
-    assert d["usuario"]["nome"] == "Ana" and d["hoje"] == "2027-03-18" and len(d["categorias"]) == 9
+    assert d["usuario"]["nome"] == "Ana" and d["hoje"] == "2027-03-18" and len(d["categorias"]) == 14
 
 
 @pytest.mark.parametrize("mudar", [
@@ -129,7 +129,7 @@ def test_uma_conta_nao_ve_nem_muda_a_outra(ana, bia):
         ("put", f"/api/contas/{a}", conta), ("post", f"/api/contas/{a}/arquivar", {}), ("post", f"/api/contas/{a}/reativar", {}),
         ("post", f"/api/contas/{a}/ajuste", dict(saldo_real=1, pedido="pedido-0004")),
         ("put", f"/api/categorias/{cat}", dict(nome="X", cor="#73753a")),
-        ("post", f"/api/categorias/{cat}/arquivar", {}), ("post", f"/api/categorias/{cat}/reativar", {}),
+        ("post", f"/api/categorias/{cat}/arquivar", {}), ("post", f"/api/categorias/{cat}/reativar", {}), ("delete", f"/api/categorias/{cat}", None),
     ]:
         assert bia.request(metodo, caminho, json=dados).status_code == 404, (metodo, caminho)
     assert bia.get("/api/lancamentos").json()["itens"] == []
@@ -222,3 +222,34 @@ def test_nome_padrao_do_app(tmp_path):
     amb = dict(APP_URL="http://localhost:8000", LOGIN_SIMULADO="1", EMAILS_PERMITIDOS="ana@exemplo.com", DADOS=str(tmp_path))
     assert Config.do_ambiente(amb).nome == "FinUP"
     assert Config.do_ambiente(amb | {"APP_NOME": "Outro"}).nome == "Outro"
+
+
+def test_cartao_pela_api(ana, app, monkeypatch):
+    """Do cadastro ao pagamento, e a outra pessoa não chega em nada disso."""
+    conta = ana.post("/api/contas", json=dict(nome="Azul", tipo="corrente", dia_a_dia=True, saldo_inicial=100000, data_inicial="2027-01-01")).json()["id"]
+    c = ana.post("/api/cartoes", json=dict(nome="Roxo", vence=10, melhor=3, conta_id=conta)).json()["id"]
+    corpo = dict(tipo="gasto", valor=10000, data="2027-03-18", descricao="Livro", cartao_id=c, vezes=2, pedido="pedido-do-cartao")
+    x = ana.post("/api/lancamentos", json=corpo).json()
+    assert (x["valor"], x["vezes"], x["vence"]) == (-5000, 2, "2027-04-10")
+    assert ana.post("/api/lancamentos", json=corpo | dict(tipo="receita", pedido="outro-pedido")).status_code == 422
+    r = ana.get("/api/lancamentos", params=dict(mes="2027-03")).json()
+    assert r["do_mes"] == dict(entradas=0, gastos=0, no_cartao=0) and r["itens"][0]["cartao"] == "Roxo"
+    assert [i["descricao"] for i in ana.get(f"/api/cartoes/{c}/faturas/2027-04").json()] == ["Livro"]
+    pago = ana.post(f"/api/cartoes/{c}/faturas/2027-04/pagar", json=dict(conta_id=conta, data="2027-03-18", pedido="pagamento-1")).json()
+    d = ana.get("/api/inicio").json()
+    assert d["contas"][0]["saldo"] == 95000 and [f["resto"] for f in d["cartoes"][0]["faturas"]] == [0, 5000]
+    assert ana.delete(f"/api/compras/{x['compra_id']}").status_code == 409
+    bia = entrar(app, monkeypatch, sub="2", email="bia@exemplo.com", name="Bia")
+    compra = dict(cartao_id=c, valor=100, data="2027-03-18")
+    for metodo, caminho, dados in (
+        ("put", f"/api/cartoes/{c}", dict(nome="X", vence=1, melhor=1, conta_id=conta)), ("post", f"/api/cartoes/{c}/arquivar", None), ("post", f"/api/cartoes/{c}/reativar", None),
+        ("get", f"/api/cartoes/{c}/faturas/2027-04", None), ("post", f"/api/cartoes/{c}/faturas/2027-05/quitar", None), ("post", f"/api/cartoes/{c}/faturas/2027-05/reabrir", None),
+        ("post", f"/api/cartoes/{c}/faturas/2027-05/pagar", dict(conta_id=conta, data="2027-03-18", pedido="pagamento-2")), ("put", f"/api/compras/{x['compra_id']}", compra),
+        ("put", f"/api/cartoes/{c}/faturas/2027-05", dict(valor=100)), ("post", f"/api/cartoes/{c}/faturas/2027-05/do-gasto", dict(lancamento_id=1)),
+        ("post", f"/api/cartoes/{c}/faturas/2027-05/desfazer-gasto", dict(lancamento_id=1)),
+        ("delete", f"/api/compras/{x['compra_id']}", None), ("post", f"/api/compras/{x['compra_id']}/restaurar", None), ("post", "/api/lancamentos", corpo | dict(pedido="da-bia-aqui")),
+        ("post", "/api/cartoes", dict(nome="X", vence=1, melhor=1, conta_id=conta)), ("put", "/api/titulares", dict(contas=[dict(conta_id=conta, titular="Bia")]))):
+        assert bia.request(metodo, caminho, json=dados).status_code == 404, caminho
+    assert bia.get("/api/lancamentos").json()["itens"] == [] and bia.get("/api/inicio").json()["cartoes"] == []
+    assert ana.delete(f"/api/lancamentos/{pago['id']}").status_code == 200
+    assert ana.delete(f"/api/compras/{x['compra_id']}").status_code == 200

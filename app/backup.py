@@ -1,15 +1,17 @@
 """Cópias do banco. Uso: python -m app.backup [criar | listar | restaurar ARQUIVO]"""
 import os
+import re
 import sqlite3
 import sys
 from contextlib import closing
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from . import datas
 from .banco import copiar
 
 DIARIAS = 30
+DIAS_DAS_AUTOMATICAS = 90
 
 
 class CopiaInvalida(Exception):
@@ -25,8 +27,14 @@ def diaria(banco: Path, pasta: Path) -> bool:
 
 
 def limpar(pasta: Path) -> None:
+    """Saem as diárias além das 30 últimas e as feitas antes de uma versão ou restauração há mais de 90 dias. As manuais ficam."""
     for velha in sorted(pasta.glob("diaria-*.db"))[:-DIARIAS]:
         velha.unlink()
+    limite = datas.hoje() - timedelta(days=DIAS_DAS_AUTOMATICAS)
+    for copia in pasta.glob("antes-d*"):
+        dia = re.fullmatch(r"antes-d(?:a-versao-[0-9]+|e-restaurar)-([0-9]{8})-[0-9]{6}\.(?:db|defeito(?:-wal|-shm)?)", copia.name)
+        if dia and date.fromisoformat(dia[1]) < limite:
+            copia.unlink()
 
 
 def ultima(pasta: Path) -> Path | None:
@@ -53,7 +61,13 @@ def restaurar(banco: Path, arquivo: Path, pasta: Path) -> Path | None:
     seguranca = None
     if banco.exists():
         seguranca = pasta / f"antes-de-restaurar-{datetime.now():%Y%m%d-%H%M%S}.db"
-        copiar(banco, seguranca)
+        try:
+            copiar(banco, seguranca)
+        except (sqlite3.Error, RuntimeError):  # é para isto que a cópia serve: o banco de agora está estragado
+            seguranca = seguranca.with_suffix(".defeito")
+            for fim in ("", "-wal", "-shm"):  # vão juntos: ainda pode haver algo para recuperar neles
+                if (parte := banco.with_name(banco.name + fim)).exists():
+                    parte.replace(seguranca.with_name(seguranca.name + fim))
     banco.parent.mkdir(parents=True, exist_ok=True)
     with closing(sqlite3.connect(arquivo)) as de, closing(sqlite3.connect(banco, timeout=10)) as para:
         de.backup(para)

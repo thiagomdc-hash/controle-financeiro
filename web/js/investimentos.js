@@ -106,7 +106,7 @@ function avisoDe(s) {
 }
 
 const desligar = (s) => ({ rotulo: "Desconectar", acao: async () => {
-  if (certeza !== s) { certeza = s; throw new Error("Toque de novo em Desconectar para confirmar. O que já foi gravado continua em Contas."); }
+  if (certeza !== s) { certeza = s; throw new Error(`Toque de novo em Desconectar para confirmar. O que já foi gravado continua em Contas. A permissão dada ao banco só acaba quando você também a retira no site do ${s === "belvo" ? "Belvo" : "Pluggy"}.`); }
   certeza = false;
   receber(await api("DELETE", `conexoes/${s}`));
   aba = "conexoes";

@@ -68,6 +68,20 @@ Um círculo com a cor e até 2 letras que a pessoa escolhe. Mostra de quem é a 
 
 Usa também `--dourado`, `--verde`, `--bege` e `--rule`. O texto é sempre `--ink`. Tamanhos: 20 px no filtro, 30 px na lista e 44 px na janela.
 
+### Valores
+
+Para valores em dinheiro e linhas que não são de categoria. Uma família só: a mesma ideia tem a mesma cor em todas as telas.
+
+| Token | Valor | Uso |
+|---|---|---|
+| `--valor` | `#7f6138` | conta corrente, dia a dia, fatura do mês, linhas de gráfico, traço ao lado de notas |
+| `--valor-2` | `#c9ab78` | investimentos, próximas faturas, área sob a linha |
+| `--valor-3` | `#e5d4b6` | investimentos conectados |
+| `--neutro` | `#b5b2a6` | outras contas, legenda de Pago e Previsto |
+| `--falta` | `#d9d5c9` | parte da fatura ainda sem compras |
+
+Para mudar a cor do app, troque estes valores aqui e no `:root` do `web/estilo.css`.
+
 ### Situação
 
 Use sempre as mesmas cores para as mesmas ideias, em barra, ponto ou bloco.
@@ -79,16 +93,21 @@ Use sempre as mesmas cores para as mesmas ideias, em barra, ponto ou bloco.
 | `--partial` | `#a57d2f` | parcial, pausa, atenção |
 | `--stopped` | `#a3523f` | parado, atrasado, gravando |
 | `--todo` | contorno `--mark`, fundo branco | a fazer |
+| `--partial-text` | `#7d5c14` | texto de atenção |
 
 Em **texto**, use os tons mais escuros: `#3f614f` (positivo), `#3d5a80` (em andamento) e `#8f3a2b` (negativo, atraso). Erro e "Excluir" usam `#7d2216`.
 
 ### Categorias
 
-São tons fechados, com peso parecido, para nenhuma categoria gritar. Ofereça nesta ordem:
+São 13 cores prontas. Ofereça nesta ordem, e sugira a primeira que ainda não está em uso:
 
-Ameixa `#7a5577`, Petróleo `#2f7480`, Oliva `#73753a`, Rosa `#a3557a`, Violeta `#6a63a0`, Café `#7d5f48`, Grafite `#4a4a46`.
+Azul `#60a2d8`, Dourado `#d4af5c`, Violeta `#9077bc`, Terracota `#e49478`, Verde `#488c58`, Rosa `#e392b1`, Turquesa `#38b3b3`, Marrom `#aa6d36`, Lilás `#cf9bdb`, Oliva `#a5b465`, Marinho `#5672b2`, Vermelho `#ba6866`, Cinza `#8f8f89`.
 
-- **Etiqueta:** ponto de 8 px na cor, texto na cor e fundo com 12% da cor.
+- **Outra cor:** o último círculo, com borda colorida, abre a cor montada pela pessoa: matiz, claridade e código. A força fica em 48%, para nenhuma categoria gritar. O código aceita qualquer cor.
+- **Cor em uso:** ponto branco no círculo. Repetir é permitido, com aviso.
+- **A cor é da categoria**, não da posição: é a mesma no gráfico, na lista e em Ajustes. "Sem categoria" usa `#4c4c47` e "Outras" usa `#b5b2a6`, que não estão entre as prontas.
+
+- **Etiqueta:** ponto de 8 px na cor, texto em `--ink` e fundo com 18% da cor.
 - **Categoria não é situação.** Categoria aparece em ponto ou etiqueta; situação aparece em barra ou bloco.
 
 ## 3. Tipografia
@@ -153,7 +172,7 @@ Fonte única: **Hanken Grotesk**, variável, licença OFL. Sirva os arquivos do 
 | Ícone | área de 44 px, ícone de 24 px. No cabeçalho e no menu, traço de 1,3 px |
 | Ação redonda | círculo de 56 px, branco, contorno preto de 1,5 px, texto embaixo. Só para a ação central do app |
 
-- Desativado: 50% de opacidade ou contorno `#c4c2b7`.
+- Desativado: 50% de opacidade ou contorno `--rule`.
 - **O hover é discreto:** sublinha o texto (3 px de distância) ou troca o fundo. Nada cresce nem levanta.
 
 ### Menu
@@ -186,6 +205,24 @@ Branco sobre o painel, reto, sem borda nem sombra. Margem interna de 12 px, 8 px
 - Rótulo pequeno, sempre visível, acima. A dica dentro do campo não substitui o rótulo.
 - Altura de 36 px com mouse e 44 px em tela de toque. No toque, o texto tem **16 px**, para o iPhone não dar zoom.
 
+### Listas que se abrem e calendário
+- Painel branco, contorno preto fino, cantos retos e linhas separadoras. A opção escolhida fica em negrito, com um ponto.
+- Calendário do app só com mouse. No celular, a lista e o calendário são os do aparelho.
+- Dias fora do limite aparecem apagados e não podem ser escolhidos.
+
+### Agenda de Lançamentos
+- É a vista do mês. O dia fica à esquerda, em número fino de 25 px, e uma linha de `--rule` separa os dias.
+- **Hoje:** a faixa inteira em `--hoje` (`#fbf3dc`), com o dia em negrito. Sem nada no dia, diz "Nada vence hoje".
+- **Ícone de situação**, 22 px em traço, sempre com o texto ao lado: círculo vazio (em aberto), relógio em `--doing` (agendado), círculo cheio com ✓ em `--done` (pago), interrogação em `--partial` (confirmar) e exclamação em `--stopped` (atrasado).
+- **Filtro por situação** no alto, com valor e quantidade. A barra embaixo mostra a proporção.
+- **Celular:** "Falta pagar" em destaque, a barra e o filtro numa linha, sem valores. Conta, categoria e busca ficam recolhidas, e o saldo após não aparece.
+
+### Lançamentos em colunas
+Vale para "Por dia lançado" e para "Tudo".
+- Data, nome com o detalhe embaixo, conta ou cartão, situação com ícone e valor à direita. A linha inteira abre o lançamento.
+- Abaixo de 1100 px, cada lançamento fica em linhas: nome e valor em cima, conta e situação embaixo.
+- Gasto em preto, sem sinal. Receita em verde, com +. Transferência em cinza.
+
 ### Busca com resultados
 
 - Os resultados aparecem só quando a pessoa digita, no próprio fluxo da janela, sem caixa nem rolagem. No máximo 5.
@@ -206,11 +243,14 @@ Branco sobre o painel, reto, sem borda nem sombra. Margem interna de 12 px, 8 px
 
 ### Gráficos
 
-- Linha de evolução: 1,5 px em `--ink`, sem grade. O ponto amarelo marca o valor atual ou o dia apontado. Subir ou cair leva ▲ ou ▼, sem cor.
-- Curva do tempo (escolher o período): o histórico inteiro em `--track`, e o trecho escolhido em `--ink`, 2 px, pintado embaixo com `--rule` (investimentos) e `--ink` (conta corrente). As pontas são pontos amarelos de 8 px com contorno, e a área de toque tem 32 px.
+- Linha de evolução: 1,5 px em `--valor`, sem grade. O ponto amarelo marca o valor atual ou o dia apontado. Subir ou cair leva ▲ ou ▼, sem cor.
+- Projeção (Indicadores): a linha continua em tracejado de 4 por 3 px, sobre fundo branco a 60%, a partir de hoje. O ponto amarelo fica no último número real. Na janela, a faixa em `--band` vai da menor à maior previsão.
+- Curva do tempo (escolher o período): o histórico inteiro em `--track`, e o trecho escolhido em `--valor`, 2 px, pintado embaixo com `--valor-2` a 55% (investimentos) e `--valor` (conta corrente). As pontas são pontos amarelos de 8 px com contorno, e a área de toque tem 32 px.
+- Pago e previsto: a mesma cor, colados. O previsto leva tracejado de cerca de 1 px, na cor da categoria misturada com 34% de `--ink`. O que sobra fica em `--band`.
+- "Cartão sem detalhe": `--falta`, sempre por último, com contorno no quadradinho. Faturas em Hoje: colunas de até 48 px, a do mês em `--valor`, as seguintes em `--valor-2`, e o que falta lançar em `--falta`.
 - Barras lisas na cor da situação, sem grade. Meta em tracejado de 1 px, com o valor escrito.
 - Hoje é amarelo com contorno preto. O passado perde força: 42% de opacidade.
-- Círculo e barra de gastos (Hoje): cada categoria como parte do que entrou, na ordem `--azul`, `--terra`, `--dourado`, `--lilas`, `--agua`, e Outras em `--track`. O que sobra fica em `--rule`. O círculo tem 210 px, só no computador. No celular, a barra tem 22 px.
+- Círculo e barra de gastos (Hoje): cada categoria como parte do que entrou, na cor da categoria, da maior para a menor: até oito, mais Outras. O que sobra fica em `--rule`. O círculo tem 210 px, só no computador. No celular, a barra tem 22 px.
 - Indicadores (Hoje): no computador, quatro lado a lado, 31 px em peso 300. No celular, o saldo tem 62 px e os outros viram linhas.
 - Legenda com quadradinho de 11 px. A cor nunca é a única pista: há sempre texto ou forma junto.
 
@@ -283,7 +323,7 @@ button { background: none; border: 0; padding: 0; cursor: pointer; }
 .nav a { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; width: 78px; font-size: 11.5px; line-height: 14px; color: var(--text-3); }
 .nav svg { width: 38px; height: 38px; padding: 8px; border-radius: 50%; }
 .nav a:hover { color: var(--ink); }
-.nav a:hover svg { box-shadow: inset 0 0 0 1px #c4c2b7; }
+.nav a:hover svg { box-shadow: inset 0 0 0 1px var(--rule); }
 .nav [aria-current] { color: var(--ink); font-weight: 600; }
 .nav [aria-current] svg { box-shadow: inset 0 0 0 2px var(--now); }
 
@@ -300,7 +340,7 @@ button { background: none; border: 0; padding: 0; cursor: pointer; }
 .round span { width: 56px; height: 56px; border: 1.5px solid var(--ink); border-radius: 50%; background: #fff; display: grid; place-items: center; }
 .round:hover:enabled span { background: var(--now-soft); }
 .round:disabled { color: var(--mark); cursor: default; }
-.round:disabled span { border-color: #c4c2b7; background: none; }
+.round:disabled span { border-color: var(--rule); background: none; }
 
 /* linha de progresso: --p de 0 a 100, a parte que já passou */
 .progress-text { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; margin-bottom: 5px; font-size: 13px; line-height: 18px; color: var(--text-2); }
@@ -348,13 +388,13 @@ button { background: none; border: 0; padding: 0; cursor: pointer; }
 .card b { display: block; font-size: 13px; line-height: 18px; font-weight: 600; }
 .card:hover b { text-decoration: underline; text-underline-offset: 3px; }
 .card small { font-size: 12px; color: var(--text-2); }
-.tag { display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; margin-bottom: 6px; font-size: 11.5px; line-height: 16px; color: color-mix(in srgb, var(--c) 88%, #000); background: color-mix(in srgb, var(--c) 12%, #fff); }
+.tag { display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; font-size: 11.5px; line-height: 16px; color: var(--ink); background: color-mix(in srgb, var(--c) 18%, #fff); }
 .tag::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--c); }
 .segments { display: flex; gap: 3px; }
 .segments i { flex: 1; height: 8px; background: var(--c); }
 
 /* campos e janela */
-.field { display: block; margin-top: 12px; font-size: 11px; line-height: 14px; color: #2b2b28; }
+.field { display: block; margin-top: 12px; font-size: 11px; line-height: 14px; color: var(--text-2); }
 .field :is(input, select, textarea) { display: block; width: 100%; height: 36px; padding: 0; font-size: 13px; color: var(--ink); background: transparent; border: 0; border-radius: 0; border-bottom: 1px solid rgba(17, 17, 17, .24); transition: border-color .15s; }
 .field textarea { height: auto; min-height: 62px; padding: 8px 0; line-height: 20px; }
 .field :is(input, select, textarea):hover { border-bottom-color: rgba(17, 17, 17, .55); }
@@ -378,7 +418,7 @@ dialog .btn { min-height: 36px; font-size: 12.5px; }
   .top h1 { font-size: 30px; }
   .cols { grid-template-columns: minmax(0, 1fr); }
   .cols > section + section::before { left: 0; right: 0; bottom: auto; width: auto; height: 1px; }
-  .nav { position: fixed; inset: auto 0 0; z-index: 7; transform: none; gap: 0; background: var(--paper); border-top: 1px solid #c4c2b7; padding-bottom: env(safe-area-inset-bottom); }
+  .nav { position: fixed; inset: auto 0 0; z-index: 7; transform: none; gap: 0; background: var(--paper); border-top: 1px solid var(--rule); padding-bottom: env(safe-area-inset-bottom); }
   .nav a { flex: 1; width: auto; min-height: 58px; justify-content: center; }
   .nav svg { width: 21px; height: 21px; padding: 0; border-radius: 0; box-shadow: none !important; }
   .nav [aria-current]::before { content: ""; position: absolute; top: -1px; left: 24%; right: 24%; height: 3px; background: var(--now); }
@@ -428,7 +468,7 @@ dialog .btn { min-height: 36px; font-size: 12.5px; }
           <li style="--c:var(--partial)"><b>Pausa</b><time class="num">10:00</time><small>00:15 de pausa</small></li>
           <li><b>Retorno</b><time class="num">10:15</time></li>
         </ol>
-        <button class="card"><span class="tag" style="--c:#2f7480">Estudos</span><b>Terminar o curso</b><small>Faltam 4 dias</small></button>
+        <button class="card"><span class="tag" style="--c:#60a2d8">Estudos</span><b>Terminar o curso</b><small>Faltam 4 dias</small></button>
       </section>
       <section>
         <header><h3>Resumo</h3></header>

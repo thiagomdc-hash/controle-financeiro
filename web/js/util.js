@@ -27,6 +27,14 @@ const DESENHOS = {
   olho: '<path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
   olhoFechado: '<path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12z"/><circle class="c2 sempre" cx="12" cy="12" r="3"/><path d="M4 20 20 4"/>',
   atualizar: '<path d="M19 7.1A8.6 8.6 0 0 0 4 15.2M19.3 3.6 19 7.1l-3.5-.3M5 16.9A8.6 8.6 0 0 0 20 8.8M4.7 20.4l.3-3.5 3.5.3"/>',
+  calendario: '<path d="M4 6h16v14H4zM4 10.5h16M8 3v5M16 3v5"/>',
+  // situação do lançamento
+  aberto: '<circle cx="12" cy="12" r="9"/>',
+  atrasado: '<circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 16.4v.1"/>',
+  agendado: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5.3l3.4 2"/>',
+  conferir: '<circle cx="12" cy="12" r="9"/><path d="M9.6 9.6a2.5 2.5 0 1 1 3.5 2.3c-.8.4-1.1.9-1.1 1.7M12 16.6v.1"/>',
+  pago: '<circle class="cheio" cx="12" cy="12" r="9"/><path class="v-ok" d="m8 12.3 2.8 2.8L16 9.6"/>',
+  cartao: '<path d="M3 6h18v12H3zM3 10.2h18M6 14.5h4"/>',
   antes: '<path d="m15 5-7 7 7 7"/>',
   depois: '<path d="m9 5 7 7-7 7"/>',
 };

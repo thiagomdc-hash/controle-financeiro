@@ -23,7 +23,7 @@ O login simulado entra sem Google e só funciona em `localhost`: com outro ender
 
 ```powershell
 .venv\Scripts\python -m pytest -q -n 4
-node --test testes/fila.test.mjs
+node --test testes/fila.test.mjs testes/cartoes.test.mjs
 ```
 
 Os testes de tela usam o Chrome instalado. Para pular: `-m "not navegador"`.
@@ -74,7 +74,7 @@ Em **Contas > Histórico de saldos**, envie uma planilha do Excel com as colunas
 
 ## Backup
 
-Uma cópia por dia, guardada por 30 dias, em `/dados/copias`. Cada cópia é conferida ao ser criada. Outra é feita antes de cada mudança de versão do banco. A data da última aparece em **Ajustes**.
+Uma cópia por dia, guardada por 30 dias, em `/dados/copias`. Cada cópia é conferida ao ser criada. Outra é feita antes de cada mudança de versão do banco. Essas, feitas antes de mudar de versão ou de restaurar, ficam 90 dias. Cópias que você mesmo fizer não são apagadas. A data da última aparece em **Ajustes**.
 
 **As cópias ficam no mesmo servidor.** Se ele for perdido, elas vão junto. Leve-as de tempos em tempos para outro lugar. No servidor:
 
@@ -92,7 +92,7 @@ python -m app.backup listar
 python -m app.backup restaurar diaria-2027-03-18.db
 ```
 
-Depois, reinicie o container. O estado anterior fica guardado como `antes-de-restaurar-...`, e dá para voltar a ele do mesmo jeito. Se o arquivo estiver com defeito, nada é mudado.
+Depois, reinicie o container. O estado anterior fica guardado como `antes-de-restaurar-...`, e dá para voltar a ele do mesmo jeito. Se a cópia estiver com defeito, nada é mudado. Se o defeito for no banco em uso, ele é guardado como `antes-de-restaurar-....defeito`, e a cópia entra no lugar.
 
 Para trazer uma cópia de fora: `docker cp copia.db financas:/dados/copias/` e siga os passos acima. Se o app não conseguir ler o arquivo, rode `docker exec -u root financas chown app /dados/copias/copia.db`.
 

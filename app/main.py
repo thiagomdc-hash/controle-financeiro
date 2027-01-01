@@ -16,13 +16,16 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, StrictBool, StrictInt, model_validator
 
-from . import backup, bancos, belvo, conexao, datas, exportar, historico, indicadores, investimentos, investimentos_simulados, login, painel, pluggy, regras, rendimento
+from . import backup, bancos, belvo, cartoes, conexao, datas, exportar, historico, indicadores, investimentos, investimentos_simulados, login, painel, pluggy, regras, rendimento, titulares
 from .banco import conectar, migrar
 from .config import Config
 
 WEB = Path(__file__).parent.parent / "web"
 log = logging.getLogger("uvicorn.error")
 CSP = "default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+
+PEDIDO_MAXIMO = 1_000_000  # a planilha tem o limite dela
+COM_ARQUIVO = ("/api/historico/conferir", "/api/historico/importar")
 
 Id = Annotated[int, Field(ge=1, lt=2**63)]
 Codigo = Annotated[str, Field(min_length=8, max_length=64)]
@@ -32,20 +35,76 @@ class DadosLancamento(BaseModel):
     valor: StrictInt
     data: str
     descricao: str = Field("", max_length=300)
-    conta_id: Id
+    conta_id: Id | None = None
     destino_id: Id | None = None
     categoria_id: Id | None = None
     terceiro: str | None = Field(None, max_length=300)
+    reembolso: StrictBool = False
+    vencimento: str | None = None  # sem falar nele, fica como está. Vazio: a pessoa tirou
+    previsto: StrictBool | None = None  # ao editar, sem falar nele, a situação fica como está
+    agendado: StrictBool | None = None  # já programado no banco: a data é o dia do agendamento
 
 
 class NovoLancamento(DadosLancamento):
     tipo: Literal["gasto", "receita", "transferencia"]
     pedido: Codigo
     previsto: StrictBool = False
+    cartao_id: Id | None = None  # compra no cartão: não passa pela conta
+    vezes: StrictInt = 1
+    lancado_em: str | None = None  # o dia do aparelho, para o que foi lançado sem internet
+
+
+class DadosCompra(BaseModel):
+    cartao_id: Id
+    valor: StrictInt
+    vezes: StrictInt = 1
+    data: str
+    descricao: str = Field("", max_length=300)
+    categoria_id: Id | None = None
+
+
+class DadosCartao(BaseModel):
+    nome: str = Field(max_length=300)
+    vence: StrictInt
+    melhor: StrictInt
+    conta_id: Id
+
+
+class Pagamento(BaseModel):
+    conta_id: Id
+    data: str
+    pedido: Codigo
+
+
+class Reabrir(BaseModel):
+    valor: StrictInt | None = None  # desfaz só a última marcação
+
+
+class ValorDaFatura(BaseModel):
+    valor: StrictInt | None  # vazio: volta a ser a soma das compras
+
+
+class GastoDaFatura(BaseModel):
+    lancamento_id: Id
+    pagamento_id: Id | None = None  # só ao desfazer
 
 
 class SoData(BaseModel):
     data: str
+
+
+class Volta(SoData):
+    vencimento: str | None = None
+    agendado: StrictBool = False
+
+
+class Situacao(SoData):
+    situacao: Literal["aberto", "agendado", "pago"]
+    vencimento: str | None = None  # sem falar nele, fica como está. Vazio: a pessoa tirou
+
+
+class DiaDoPagamento(BaseModel):
+    data: str | None = None  # sem dizer o dia, foi hoje
 
 
 class Marca(BaseModel):
@@ -61,6 +120,21 @@ class Cadastro(BaseModel):
     sem_dados: StrictBool | None = None
     imagem: str | None = Field(None, max_length=150_000)
     marcas: dict[str, Marca] | None = Field(None, max_length=50)
+
+
+class DonoDaConta(BaseModel):
+    """De quem passa a ser uma conta do app ou um banco da planilha. Titular vazio: de ninguém."""
+    conta_id: Id | None = None
+    banco: str | None = Field(None, max_length=historico.NOME_MAXIMO)
+    titular: str = Field(max_length=200)
+    instituicao: str | None = Field(None, max_length=200)
+    apelido: str | None = Field(None, max_length=200)
+
+
+class Titulares(BaseModel):
+    contas: list[DonoDaConta] = Field([], max_length=200)
+    marcas: dict[str, Marca] = Field({}, max_length=50)
+    esquecer: list[str] = Field([], max_length=50)
 
 
 class Tipo(BaseModel):
@@ -302,6 +376,10 @@ def criar_app(config: Config) -> FastAPI:
     async def proteger(request: Request, seguir):
         if request.method not in ("GET", "HEAD") and request.headers.get("origin") != config.url:
             r = erro("Pedido recusado: veio de outro endereço.", 403)
+        elif "transfer-encoding" in request.headers:  # sem dizer o tamanho, não dá para limitar antes de ler
+            r = erro("Pedido recusado: faltou o tamanho.", 411)
+        elif request.url.path not in COM_ARQUIVO and int(request.headers.get("content-length") or 0) > PEDIDO_MAXIMO:
+            r = erro("São dados demais de uma vez.", 413)
         else:
             r = await seguir(request)
         r.headers["Content-Security-Policy"] = CSP
@@ -319,6 +397,10 @@ def criar_app(config: Config) -> FastAPI:
     @app.exception_handler(RequestValidationError)
     async def invalido(_, e):
         return erro("Confira os dados preenchidos e tente de novo.", 422)
+
+    @app.exception_handler(UnicodeEncodeError)
+    async def letra_invalida(_, e):
+        return erro("Há uma letra que o app não consegue guardar. Apague e escreva de novo.", 422)
 
     def banco():
         con = conectar(config.banco)
@@ -421,13 +503,15 @@ def criar_app(config: Config) -> FastAPI:
         copia = backup.ultima(config.copias)
         return dict(usuario=u, hoje=hoje, contas=regras.listar_contas(con, u["id"], arquivadas=True),
                     categorias=regras.listar_categorias(con, u["id"]), cores=regras.CORES, resumo=historico.resumo(con, u["id"], hoje[:7]),
-                    ultimos=regras.listar_lancamentos(con, u["id"], situacao="realizado", limite=6)["itens"],
-                    investimentos=investimentos.gravados(con, u["id"]), abertura=historico.para_hoje(con, u["id"]), painel=painel.ver(con, u["id"]), partes_livres=historico.partes_livres(con, u["id"]),
+                    ultimos=regras.listar_lancamentos(con, u["id"], situacao="realizado", limite=6, cartoes=True)["itens"], cartoes=cartoes.listar(con, u["id"]), faturas_como_gasto=cartoes.faturas_como_gasto(con, u["id"]),
+                    investimentos=investimentos.gravados(con, u["id"]), abertura=historico.para_hoje(con, u["id"]), painel=painel.ver(con, u["id"]), imagens=regras.imagens(con, u["id"]), partes_livres=historico.partes_livres(con, u["id"]),
                     ultima_copia=copia.stem.removeprefix("diaria-") if copia else None)
 
     @app.get("/api/lancamentos")
-    def listar(con: Con, u: Usuario, mes: str = "", conta: Id | None = None, categoria: Id | None = None, busca: str = "", pular: Annotated[int, Field(ge=0, lt=2**31)] = 0):
-        return regras.listar_lancamentos(con, u["id"], mes, conta, categoria, busca[:80], pular=pular)
+    def listar(con: Con, u: Usuario, mes: str = "", conta: Id | None = None, categoria: Id | None = None, busca: str = "", pular: Annotated[int, Field(ge=0, lt=2**31)] = 0, cartao: Id | None = None,
+               ordem: Literal["data", "lancado", "agenda"] = "data"):
+        r = painel.agenda(con, u["id"], mes, conta, categoria, busca[:80], cartao) if mes and ordem == "agenda" else regras.listar_lancamentos(con, u["id"], mes, conta, categoria, busca[:80], pular=pular, cartoes=True, cartao=cartao, ordem=ordem)
+        return r | dict(do_mes=regras.do_mes(con, u["id"], mes) if mes else None)
 
     @app.get("/api/sugestao")
     def sugestao(con: Con, u: Usuario, tipo: Literal["gasto", "receita"], descricao: str):
@@ -435,6 +519,10 @@ def criar_app(config: Config) -> FastAPI:
 
     @app.post("/api/lancamentos")
     def criar(con: Con, u: Usuario, d: NovoLancamento):
+        if d.cartao_id is not None:
+            if d.tipo != "gasto":
+                raise regras.Recusa("No cartão, só dá para lançar gasto.")
+            return cartoes.comprar(con, u["id"], d.model_dump())
         return regras.criar_lancamento(con, u["id"], d.model_dump())
 
     @app.put("/api/lancamentos/{id}")
@@ -451,12 +539,79 @@ def criar_app(config: Config) -> FastAPI:
         return regras.restaurar_lancamento(con, u["id"], id)
 
     @app.post("/api/lancamentos/{id}/confirmar")
-    def confirmar(con: Con, u: Usuario, id: Id):
-        return regras.confirmar_lancamento(con, u["id"], id)
+    def confirmar(con: Con, u: Usuario, id: Id, d: DiaDoPagamento | None = None):
+        return regras.confirmar_lancamento(con, u["id"], id, d and d.data)
 
     @app.post("/api/lancamentos/{id}/previsto")
-    def previsto(con: Con, u: Usuario, id: Id, d: SoData):
-        return regras.voltar_a_previsto(con, u["id"], id, d.data)
+    def previsto(con: Con, u: Usuario, id: Id, d: Volta):
+        return regras.voltar_a_previsto(con, u["id"], id, d.data, d.vencimento, d.agendado)
+
+    @app.post("/api/lancamentos/{id}/situacao")
+    def situacao(con: Con, u: Usuario, id: Id, d: Situacao):
+        return regras.mudar_situacao(con, u["id"], id, d.situacao, d.data, d.vencimento)
+
+    @app.put("/api/compras/{id}")
+    def editar_compra(con: Con, u: Usuario, id: Id, d: DadosCompra):
+        return cartoes.editar_compra(con, u["id"], id, d.model_dump())
+
+    @app.delete("/api/compras/{id}")
+    def excluir_compra(con: Con, u: Usuario, id: Id):
+        cartoes.excluir_compra(con, u["id"], id)
+        return {"ok": True}
+
+    @app.post("/api/compras/{id}/restaurar")
+    def restaurar_compra(con: Con, u: Usuario, id: Id):
+        return cartoes.restaurar_compra(con, u["id"], id)
+
+    @app.post("/api/cartoes")
+    def criar_cartao(con: Con, u: Usuario, d: DadosCartao):
+        return cartoes.criar(con, u["id"], d.model_dump())
+
+    @app.put("/api/cartoes/{id}")
+    def editar_cartao(con: Con, u: Usuario, id: Id, d: DadosCartao):
+        return cartoes.editar(con, u["id"], id, d.model_dump())
+
+    @app.post("/api/cartoes/{id}/arquivar")
+    def arquivar_cartao(con: Con, u: Usuario, id: Id):
+        return cartoes.arquivar(con, u["id"], id, True)
+
+    @app.post("/api/cartoes/{id}/reativar")
+    def reativar_cartao(con: Con, u: Usuario, id: Id):
+        return cartoes.arquivar(con, u["id"], id, False)
+
+    @app.get("/api/cartoes/{id}/faturas/{mes}")
+    def ver_fatura(con: Con, u: Usuario, id: Id, mes: str):
+        return cartoes.itens(con, u["id"], id, mes)
+
+    @app.post("/api/cartoes/{id}/faturas/{mes}/pagar")
+    def pagar_fatura(con: Con, u: Usuario, id: Id, mes: str, d: Pagamento):
+        return cartoes.pagar(con, u["id"], id, mes, d.model_dump())
+
+    @app.put("/api/cartoes/{id}/faturas/{mes}")
+    def informar_fatura(con: Con, u: Usuario, id: Id, mes: str, d: ValorDaFatura):
+        return cartoes.informar(con, u["id"], id, mes, d.valor)
+
+    @app.post("/api/cartoes/{id}/faturas/{mes}/do-gasto")
+    def usar_gasto(con: Con, u: Usuario, id: Id, mes: str, d: GastoDaFatura):
+        return cartoes.usar_gasto(con, u["id"], id, mes, d.lancamento_id)
+
+    @app.post("/api/cartoes/{id}/faturas/{mes}/desfazer-gasto")
+    def desfazer_gasto(con: Con, u: Usuario, id: Id, mes: str, d: GastoDaFatura):
+        cartoes.desfazer_gasto(con, u["id"], id, mes, d.lancamento_id, d.pagamento_id)
+        return {"ok": True}
+
+    @app.post("/api/cartoes/{id}/faturas/{mes}/quitar")
+    def quitar_fatura(con: Con, u: Usuario, id: Id, mes: str):
+        return cartoes.quitar(con, u["id"], id, mes)
+
+    @app.post("/api/cartoes/{id}/faturas/{mes}/reabrir")
+    def reabrir_fatura(con: Con, u: Usuario, id: Id, mes: str, d: Reabrir | None = None):
+        return cartoes.reabrir(con, u["id"], id, mes, d and d.valor)
+
+    @app.put("/api/titulares")
+    def gravar_titulares(con: Con, u: Usuario, d: Titulares):
+        titulares.gravar(con, u["id"], d.model_dump())
+        return historico.ver(con, u["id"])
 
     @app.post("/api/contas")
     def criar_conta(con: Con, u: Usuario, d: DadosConta):
@@ -514,6 +669,11 @@ def criar_app(config: Config) -> FastAPI:
     @app.put("/api/categorias/{id}")
     def editar_categoria(con: Con, u: Usuario, id: Id, d: DadosCategoria):
         return regras.editar_categoria(con, u["id"], id, d.model_dump())
+
+    @app.delete("/api/categorias/{id}")
+    def excluir_categoria(con: Con, u: Usuario, id: Id):
+        regras.excluir_categoria(con, u["id"], id)
+        return {"ok": True}
 
     @app.post("/api/categorias/{id}/arquivar")
     def arquivar_categoria(con: Con, u: Usuario, id: Id):

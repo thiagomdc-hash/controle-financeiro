@@ -230,10 +230,28 @@ def test_hoje_mostra_o_patrimonio_da_abertura(con, ana):
     historico.importar(con, ana, {("Azul", "corrente", "2026-12"): 5, ("Azul", "corrente", "2027-02"): 90, ("Azul", "corrente", "2027-03"): 100,
                                   ("Azul", "investimento", "2027-02"): 800, ("Verde", "investimento", "2027-03"): 900})
     h = historico.para_hoje(con, ana)
-    assert h["patrimonio"] == dict(mes="2027-03", corrente=100, investimento=900, desde="2026-12", faltam=1)
+    assert h["patrimonio"] == dict(mes="2027-03", corrente=100, investimento=900, desde="2026-12", faltam=1, fora=0, meses=[["2026-12", 5], ["2027-01", 48], ["2027-02", 890], ["2027-03", 1000]])
     assert (h["dia"], h["a_escolher"]) == (None, 1)
     usar(con, ana, "Azul")
     assert historico.para_hoje(con, ana)["a_escolher"] == 0
+
+
+def test_evolucao_traz_as_treze_ultimas_aberturas(con, ana):
+    historia(con, ana, Azul={f"{2026 + (m > 12)}-{(m - 1) % 12 + 1:02}": m * 10 for m in range(1, 16)})
+    meses = historico.para_hoje(con, ana)["patrimonio"]["meses"]
+    assert (len(meses), meses[0], meses[-1]) == (13, ["2026-03", 30], ["2027-03", 150])
+
+
+def test_abertura_soma_a_conta_que_esta_fora_do_historico(con, ana):
+    """Sem isso, a conta que já existia pareceria dinheiro novo no mês."""
+    historia(con, ana, Azul={"2027-03": 1000})
+    usar(con, ana, "Azul")
+    bolso = criar(con, ana, "Bolso", 300, "2027-01-10")
+    lancar(con, ana, bolso, 40, "2027-02-10")
+    lancar(con, ana, bolso, 25, "2027-03-05")  # deste mês: não muda a abertura
+    criar(con, ana, "Nova", 70, "2027-03-02")  # começou neste mês: não estava na abertura
+    p = historico.para_hoje(con, ana)["patrimonio"]
+    assert (p["corrente"] + p["investimento"], p["fora"]) == (1000, 260)
 
 
 def test_hoje_sem_historico_fica_como_antes(con, ana):

@@ -46,6 +46,8 @@ Só para "Ações e fundos imobiliários". A prévia aprovada é `previa/detalhe
 - O app só lê conexões, investimentos e as compras e vendas deles. Nada de lançamentos da conta ou documentos.
 - Nenhum valor, nome de produto ou autorização vai para o registro do servidor.
 - O filtro vale para o FinUP. O Belvo e o Pluggy continuam com tudo o que foi autorizado no banco.
+- Desconectar apaga a autorização no FinUP. A permissão no site do Belvo ou do Pluggy a pessoa retira por lá, e a tela diz isso.
+- A busca diária ignora quem saiu da lista `EMAILS_PERMITIDOS`.
 
 ## Como conecta
 **Belvo:** identifica programas por uma ficha pública. O próprio app publica a dele em `/entrar/belvo/cliente.json`, por isso precisa estar no ar com HTTPS e acessível pela internet.

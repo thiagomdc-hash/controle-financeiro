@@ -3,6 +3,7 @@ import { marcasDe, quemE } from "./banco.js";
 import { ativaEm, cadastro, janelaFicha } from "./cadastro.js";
 import { carregar, contasAtivas, estado } from "./estado.js";
 import { campo, janela, janelaDetalhes, janelaIncluirConta } from "./janelas.js";
+import { titulares as listaDeTitulares } from "./titulares.js";
 import { contas as soContas, dadosDoBanco, faixa, foraDoHistorico, vazio } from "./telas.js";
 import { curva } from "./curva.js";
 import { emOrdem, janelaTransferir, tiposDoApp } from "./tipos.js";
@@ -113,8 +114,8 @@ export function abrirNoComeco() {
 addEventListener("hashchange", () => { if (aqui()) abrirNoComeco(); });
 const verContas = () => h("a", { class: "link", href: "#contas", "data-foco": "ver-contas" }, "Ver contas");
 
-/** Enquanto não há histórico, Contas é só a lista. */
-export const contas = () => (estado.abertura?.patrimonio ? historico() : soContas(acoesDaLista));
+/** Enquanto não há histórico, Contas é só a lista, com Titulares e Contas cadastradas. */
+export const contas = () => (estado.abertura?.patrimonio || ["titulares", "cadastradas"].includes(passo) ? historico() : soContas(acoesDaLista));
 
 export function historico() {
   if (dono !== estado.usuario.id) {
@@ -125,7 +126,7 @@ export function historico() {
   if (Date.now() - lido > 60000 && !pedindo && !gravando && passo === "ver" && !estado.semRede) buscar();
   if (!dados) return so(erro || "Abrindo.");
   if (!dados.meses.length && ["ver", "tabela"].includes(passo)) return enviar();
-  return { ver, meses, enviar, conferir, tabela, digitar, cadastradas }[passo]();
+  return { ver, meses, enviar, conferir, tabela, digitar, cadastradas, titulares: pessoasDaCasa }[passo]();
 }
 
 // ---------- planilha ----------
@@ -456,10 +457,11 @@ function todasAsContas() {
   return [...bancos.map(itemDe), ...outras.map((c) => { const tem = tiposDoApp(c);
     return daConta(c, { banco: null, tem, saldo: somar(tem.map((t) => t.saldo)), inicio: tem.map((t) => t.conta.data_inicial).sort()[0] }); })];
 }
+/** `titulares`: quem tem conta. `pessoas`: também quem foi incluído em Titulares e ainda não tem. */
 function acoesDaFicha(itens = todasAsContas()) {
-  const titulares = [...new Set(itens.map(quemE).filter(Boolean))].sort((a, b) => a.localeCompare(b)), marcas = marcasDe(titulares, dados.marcas);
-  return { titulares, marcas, imagens: dados.imagens, sugeridas: Object.fromEntries(titulares.filter((t) => !dados.marcas[t]).map((t) => [t, marcas[t]])),
-    voltar: () => ir("ver"), incluir: () => janelaIncluirConta(acoesDaFicha()), transferir: (i, tipo) => janelaTransferir(i, receber, tipo), detalhes: (c) => janelaDetalhes(c, receber), receber };
+  const titulares = [...new Set(itens.map(quemE).filter(Boolean))].sort((a, b) => a.localeCompare(b)), pessoas = [...new Set([...titulares, ...dados.pessoas])], marcas = marcasDe(pessoas, dados.marcas);
+  return { titulares, pessoas, marcas, imagens: dados.imagens, sugeridas: Object.fromEntries(pessoas.filter((t) => !dados.marcas[t]).map((t) => [t, marcas[t]])),
+    voltar: () => ir("ver"), verPessoas: () => ir("titulares"), incluir: () => janelaIncluirConta(acoesDaFicha()), transferir: (i, tipo) => janelaTransferir(i, receber, tipo), detalhes: (c) => janelaDetalhes(c, receber), receber };
 }
 /** As listas que mostram uma conta do app por vez abrem a mesma ficha. Sem histórico, os marcadores ainda não foram lidos. */
 const comDados = (fazer) => async (c) => {
@@ -467,7 +469,11 @@ const comDados = (fazer) => async (c) => {
   const itens = todasAsContas(), i = c && itens.find((x) => x.tem.some((t) => t.conta?.id === c.id));
   fazer(acoesDaFicha(itens), i, c);
 };
-const acoesDaLista = { incluir: comDados((a) => a.incluir()), editar: comDados((a, i) => janelaFicha(i, a)), transferir: comDados((a, i, c) => a.transferir(i, c.tipo)) };
+const acoesDaLista = { verPessoas: comDados(() => ir("titulares")), incluir: comDados((a) => a.incluir()), editar: comDados((a, i) => janelaFicha(i, a)), transferir: comDados((a, i, c) => a.transferir(i, c.tipo)) };
+function pessoasDaCasa() {
+  const itens = todasAsContas();
+  return listaDeTitulares(itens, { ...acoesDaFicha(itens), verContas: () => ir("cadastradas") });
+}
 function cadastradas() {
   const itens = todasAsContas();
   return cadastro(itens, acoesDaFicha(itens));

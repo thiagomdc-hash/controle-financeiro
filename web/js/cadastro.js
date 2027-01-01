@@ -1,12 +1,15 @@
 // Contas cadastradas: a lista com titular, agência e situação, e a janela que edita a ficha de cada uma.
 import { carregar, estado, mudar } from "./estado.js";
 import { bancoDe, camposDaConta, carregarBancos, logo, quemE, selo, semDadosDe, tituloDaConta } from "./banco.js";
+import { comCalendario } from "./campos.js";
 import { janela } from "./janelas.js";
 import { nomeDoTipo, secaoDeTipos } from "./tipos.js";
 import { dadosDoBanco, faixa, vazio } from "./telas.js";
 import { api, avisar, brl, ddmm, h, maiuscula, nomeDoMes, plural, somarMes } from "./util.js";
 
 let situacao = "ativas", titular = "";
+/** Abre a lista só com as contas de uma pessoa. */
+export const filtrarPorTitular = (quem) => { titular = quem; situacao = "todas"; };
 const redesenhar = () => dispatchEvent(new Event("redesenhar"));
 const dia = (iso) => `${ddmm(iso)}/${iso.slice(0, 4)}`;
 
@@ -44,7 +47,7 @@ export function cadastro(itens, acoes) {
     i.tem.length > 0 && ativa(i) ? h("button", { class: "link tra", "data-foco": `transferir-${encodeURIComponent(i.banco ?? i.id)}`, "aria-label": `Transferir: ${i.nome}`, onclick: () => acoes.transferir(i) }, "Transferir") : h("span", { class: "tra" }),
     h("button", { class: "link edi", "data-foco": `ficha-${encodeURIComponent(i.banco ?? i.id)}`, "aria-label": `Editar: ${i.nome}`, onclick: () => janelaFicha(i, acoes) }, "Editar"));
   return [
-    faixa("Contas cadastradas", plural(itens.length, "conta", "contas"), h("div", { class: "options" }, h("button", { "data-foco": "nova-conta", onclick: acoes.incluir }, "Incluir conta"), h("button", { "data-foco": "volta", onclick: acoes.voltar }, "Voltar"))),
+    faixa("Contas cadastradas", plural(itens.length, "conta", "contas"), h("div", { class: "options" }, h("button", { "data-foco": "titulares", onclick: acoes.verPessoas }, "Titulares"), h("button", { "data-foco": "nova-conta", onclick: acoes.incluir }, "Incluir conta"), h("button", { "data-foco": "volta", onclick: acoes.voltar }, "Voltar"))),
     h("div", { class: "cadastro" },
       itens.filter(parou).map((i) => { const desde = somarMes(i.ultimo, 1);
         return h("div", { class: "pergunta" }, h("span", {}, h("b", {}, tituloDaConta(i)), `: sem saldo desde ${nomeDoMes(desde)} de ${desde.slice(0, 4)}. A conta deixou de estar ativa?`),
@@ -69,7 +72,7 @@ export function janelaFicha(i, acoes, sugerida) {
     caixa.replaceChildren(...h("div", {}, h("h3", {}, agora ? "Conta ativa" : "Conta inativa"),
       h("ul", {}, h("li", {}, h("span", {}, i.banco ? "No histórico desde" : "No app desde"), h("span", {}, i.banco ? `${nomeDoMes(i.inicio.slice(0, 7))} de ${i.inicio.slice(0, 4)}` : dia(i.inicio))),
         mudancas.map((m, k) => { const rotulo = k % 2 ? "Reativada em" : "Inativa desde";
-          return h("li", { class: k % 2 === 0 && "parou" }, h("span", {}, rotulo), h("div", { class: "field" }, h("input", { type: "date", "aria-label": rotulo, value: m, max: estado.hoje, onchange: (e) => { mudancas[k] = e.target.value; } }))); })),
+          return h("li", { class: k % 2 === 0 && "parou" }, h("span", {}, rotulo), h("div", { class: "field" }, comCalendario(h("input", { type: "date", "aria-label": rotulo, value: m, max: estado.hoje, onchange: (e) => { mudancas[k] = e.target.value; } }), estado.hoje))); })),
       acao(agora ? "Marcar como inativa" : "Reativar a conta", trocarSituacao), mudancas.length > 0 && acao("Tirar a última mudança", () => mudancas.pop()),
       !agora && h("p", { class: "apoio" }, i.saldo ? `Esta conta ainda tem ${brl(i.saldo)}. O valor continua no patrimônio até você informar que ela zerou.` : "O histórico continua guardado. O app deixa de pedir o saldo desta conta nos meses seguintes.")).childNodes);
   }

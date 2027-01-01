@@ -147,7 +147,7 @@ def test_lancamento_pergunta_o_tipo_e_hoje_acompanha(cadastro):
 
     transferir("100", None)  # o app não escolhe sozinho
     j = transferir("10000", ("Itaú, Bruno", "Investimento"))
-    expect(j).to_contain_text("Aporte: entra como dinheiro investido, fora do saldo do dia a dia.")
+    expect(j).to_contain_text("Entra no total aplicado e no cálculo do rendimento. Sai do saldo do dia a dia.")
     medir(p, j, "lancar-transferencia")
     j.get_by_role("button", name="Salvar").click()
     expect(j).to_have_count(0)
@@ -158,7 +158,7 @@ def test_lancamento_pergunta_o_tipo_e_hoje_acompanha(cadastro):
     feito.locator("button").click()  # era para a conta corrente: corrige pelo próprio lançamento
     assert (escolhido(j, "De"), escolhido(j, "Para")) == (["Itaú, Ana", "Conta corrente"], ["Itaú, Bruno", "Investimento"])
     lado(j, "Para", "Itaú, Bruno", "Conta corrente")
-    expect(j).to_contain_text("O valor fica no saldo do dia a dia.")
+    expect(j).to_contain_text("O dinheiro só muda de conta.")
     j.get_by_role("button", name="Salvar").click()
     expect(j).to_have_count(0)
     expect(hero).to_have_text("R$3.000,00")  # a conta do Bruno entrou em Hoje, com os 1.000 que já tinha
@@ -238,7 +238,7 @@ def test_conta_de_terceiro(pagina):
     j.get_by_label("Conta de terceiro").check()
     expect(j.get_by_role("combobox", name="Para", exact=True)).to_be_hidden()
     expect(j.get_by_label("Para quem foi enviado")).to_be_focused()
-    expect(j).to_contain_text("Sai do seu patrimônio e conta como gasto do mês.")
+    expect(j).to_contain_text("O dinheiro sai das suas contas e conta nos gastos do mês")
     j.get_by_role("button", name="Salvar").click()
     expect(j.locator(".erro")).to_have_text("Escreva para quem foi enviado.")
     j.get_by_label("Para quem foi enviado").fill("Carlos Lima")
@@ -261,4 +261,4 @@ def test_conta_de_terceiro(pagina):
     expect(j).to_have_count(0)
     expect(linha).to_have_count(0)
     assert saldo(p) == 100000
-    expect(p.locator("main li").filter(has_text="Transferência")).to_contain_text("Banco Azul: Conta corrente para Banco Azul: Poupança")
+    expect(p.locator("main li").filter(has_text="Dinheiro guardado")).to_contain_text("Banco Azul: Conta corrente para Banco Azul: Poupança")

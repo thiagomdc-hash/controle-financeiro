@@ -17,6 +17,8 @@ export function carregarBancos(depois) {
 export const nomeDoBanco = (id) => porId[id]?.nome ?? id;
 const SIGLAS = { bb: "00000000", btg: "30306294" };
 const pelaSigla = (texto) => SIGLAS[limpo(texto)] ?? lista.find((b) => b.popular && limpo(b.nome) === limpo(texto))?.id ?? "";
+/** O banco que dá nome ao cartão: "Nubank Ana" usa o ícone do Nubank. */
+export const bancoDoNome = (nome) => SIGLAS[limpo(nome).split(" ")[0]] ?? lista.filter((b) => b.popular && `${limpo(nome)} `.startsWith(`${limpo(b.nome)} `)).sort((a, b) => b.nome.length - a.nome.length)[0]?.id ?? "";
 /** O banco que a pessoa escolheu ou, enquanto ela não disser, o que o nome da planilha sugere. */
 export const bancoDe = (i) => (i.semBanco ? "" : i.instituicao ?? pelaSigla((i.banco ?? i.nome).split("|")[0]));
 export const apelidoDe = (i) => (i.instituicao != null || !bancoDe(i) ? i.apelido ?? "" : pelaSigla(i.nome.split("|")[0]) === bancoDe(i) ? "" : i.nome);
@@ -68,10 +70,12 @@ export function marcasDe(titulares, salvas) {
 // O nome da pessoa vem sempre escrito ao lado: a cor e as letras só ajudam a achar
 export const selo = (m, tamanho) => h("i", { class: `selo ${m ? `cor-${m.cor}` : "sem"}${tamanho ? ` ${tamanho}` : ""}`, "aria-hidden": "true" }, m?.letras);
 
-function marcadorDe(dono, acoes) {
+/** `antes`: a pessoa que está mudando de nome. Ela leva a cor, e as letras só mudam se eram as iniciais. */
+export function marcadorDe(dono, acoes, antes) {
   // o que a pessoa mexeu no marcador vale por cima da sugestão, mesmo se ela corrigir o nome depois
   let mexido = {};
-  const quem = () => junto(dono.value), daPessoa = () => ({ ...(acoes.marcas[quem()] ?? sugerir(quem(), acoes.marcas)), ...mexido });
+  const quem = () => junto(dono.value), levado = () => antes && { cor: antes.cor, letras: antes.letras === iniciais(antes.nome) ? iniciais(quem()) : antes.letras };
+  const daPessoa = () => ({ ...(acoes.marcas[quem()] ?? levado() ?? sugerir(quem(), acoes.marcas)), ...mexido });
   const exemplo = h("span"), letras = h("input", { autocomplete: "off", maxlength: 2, "aria-label": "Letras do marcador", oninput: () => { mexido.letras = letras.value.trim().toLocaleUpperCase("pt-BR").slice(0, 2) || iniciais(quem()); marcar(); } });
   const cores = CORES.map(([cor, rotulo]) => h("button", { type: "button", class: `cor-${cor}`, "aria-label": rotulo, title: rotulo, onclick: () => { mexido.cor = cor; marcar(); } }));
   const titulo = h("h3"), vale = h("p", { class: "apoio" });
@@ -116,7 +120,7 @@ function campoTitular(valor, acoes) {
   const fechar = () => { caixa.hidden = true; dono.setAttribute("aria-expanded", "false"); };
   const escolher = (t) => { dono.value = t; dono.dispatchEvent(new Event("input")); dono.focus(); fechar(); };
   function listar(todas) {
-    const s = limpo(dono.value), l = acoes.titulares.filter((t) => limpo(t) !== s && (todas || limpo(t).split(" ").some((x) => x.startsWith(s)) || limpo(t).startsWith(s))).slice(0, 5);
+    const s = limpo(dono.value), l = (acoes.pessoas ?? acoes.titulares).filter((t) => limpo(t) !== s && (todas || limpo(t).split(" ").some((x) => x.startsWith(s)) || limpo(t).startsWith(s))).slice(0, 5);
     if (!l.length) return fechar();
     caixa.replaceChildren(h("ul", { "aria-label": "Pessoas que já têm conta" }, l.map((t) => h("li", {}, h("button", { type: "button", onmousedown: (e) => e.preventDefault(), onclick: () => escolher(t) }, selo(acoes.marcas?.[t]), h("b", {}, t))))));
     caixa.hidden = false; dono.setAttribute("aria-expanded", "true");

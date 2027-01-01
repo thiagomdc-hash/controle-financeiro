@@ -24,3 +24,10 @@ def limites_do_mes(mes: str) -> tuple[date, date]:
 
 def br(iso: str) -> str:
     return date.fromisoformat(iso).strftime("%d/%m/%Y")
+
+
+MESES = ("janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro")
+
+
+def mes_por_extenso(mes: str) -> str:
+    return MESES[int(mes[5:7]) - 1]

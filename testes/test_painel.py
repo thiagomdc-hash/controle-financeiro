@@ -4,6 +4,7 @@ from datetime import date
 import pytest
 
 from app import historico, painel, regras
+from testes.test_cartoes import cartao, comprar
 from testes.test_rendimento import lancar
 from testes.test_tipos import mover, planilha  # noqa: F401
 
@@ -45,11 +46,11 @@ def test_resultado_e_categorias_do_mes(con, ana, bia, contas):
 
 
 def test_muitas_categorias_viram_outras_e_a_soma_fecha(con, ana, contas):
-    for n in range(8):  # sete categorias e uma sem categoria
-        lancar(con, ana, contas["azul"], "gasto", 1000 * (n + 1), "2027-03-06", categoria_id=categoria(con, ana, n)["id"] if n < 7 else None)
+    for n in range(11):
+        lancar(con, ana, contas["azul"], "gasto", 1000 * (n + 1), "2027-03-06", categoria_id=nova(con, ana, n))
     p = painel.ver(con, ana)
-    assert len(p["categorias"]) == 6 and p["categorias"][-1]["nome"] == "Outras"
-    assert sum(c["valor"] for c in p["categorias"]) == p["gastos"] == 36000
+    assert len(p["categorias"]) == 9 and p["categorias"][-1]["nome"] == "Outras"
+    assert sum(c["valor"] for c in p["categorias"]) == p["gastos"] == 66000
 
 
 def test_compara_com_o_mes_anterior_ate_o_mesmo_dia(con, ana, contas):
@@ -112,3 +113,56 @@ def test_patrimonio_do_mes_que_passou(con, ana, planilha):
 def test_patrimonio_sem_comparacao_segura(con, ana, saldos):
     historico.importar(con, ana, saldos)
     assert painel.ver(con, ana)["patrimonio"] is None
+
+
+def nova(con, ana, n):
+    return regras.criar_categoria(con, ana, dict(nome=f"Nova {n}", cor="#123456", tipo="gasto"))["id"]
+
+
+def por_nome(p):
+    return {c["nome"]: (c["valor"], c["previsto"]) for c in p["categorias"]}
+
+
+def test_gasto_previsto_entra_na_categoria_sem_virar_pago(con, ana, bia, contas):
+    a, b = categoria(con, ana, 0), categoria(con, ana, 1)
+    lancar(con, ana, contas["azul"], "receita", 200000, "2027-03-05")
+    lancar(con, ana, contas["azul"], "gasto", 30000, "2027-03-06", categoria_id=a["id"])
+    previsto(con, ana, contas["azul"], "gasto", 4000, "2027-03-02", categoria_id=a["id"])  # atrasado continua previsto
+    previsto(con, ana, contas["azul"], "gasto", 1000, "2027-02-25", categoria_id=a["id"])  # atrasado de outro mês: ao pagar, conta neste
+    previsto(con, ana, contas["azul"], "gasto", 9000, "2027-03-31", categoria_id=b["id"])  # só previsto
+    previsto(con, ana, contas["azul"], "gasto", 70000, "2027-04-01", categoria_id=b["id"])  # outro mês
+    previsto(con, ana, contas["azul"], "receita", 50000, "2027-03-25")
+    previsto(con, ana, contas["azul"], "transferencia", 8000, "2027-03-26", destino_id=contas["cofre"])  # guardar não é gastar
+    p = painel.ver(con, ana)
+    assert (p["gastos"], p["gastos_previstos"], p["entradas"], p["entradas_previstas"]) == (30000, 14000, 200000, 50000)
+    assert por_nome(p) == {a["nome"]: (30000, 5000), b["nome"]: (0, 9000)}
+    assert painel.ver(con, bia)["gastos_previstos"] == 0
+    escola = next(c["id"] for c in p["compromissos"] if c["data"] == "2027-03-31")
+    regras.confirmar_lancamento(con, ana, escola)
+    p = painel.ver(con, ana)  # foi pago: muda de lado, e o total do mês é o mesmo
+    assert (p["gastos"], p["gastos_previstos"], por_nome(p)[b["nome"]]) == (39000, 5000, (9000, 0))
+
+
+def test_cartao_nao_conta_duas_vezes_na_previsao(con, ana, contas):
+    a = categoria(con, ana, 0)
+    c = cartao(con, ana, contas["azul"], vence=28, melhor=20)
+    comprar(con, ana, c, 20000, data="2027-03-10", categoria_id=a["id"])  # vence em 28/03
+    assert por_nome(painel.ver(con, ana)) == {a["nome"]: (0, 20000)}
+    comprar(con, ana, c, 6000, vezes=3, data="2027-03-11", categoria_id=a["id"])  # as outras parcelas são dos meses seguintes
+    assert por_nome(painel.ver(con, ana)) == {a["nome"]: (0, 22000)}
+
+
+def test_reembolso_previsto_diminui_a_previsao(con, ana, contas):
+    a = categoria(con, ana, 0)
+    previsto(con, ana, contas["azul"], "gasto", 9000, "2027-03-25", categoria_id=a["id"])
+    previsto(con, ana, contas["azul"], "receita", 2000, "2027-03-26", categoria_id=a["id"], reembolso=True)
+    p = painel.ver(con, ana)
+    assert (p["gastos_previstos"], p["entradas_previstas"], por_nome(p)) == (7000, 0, {a["nome"]: (0, 7000)})
+
+
+def test_ordem_e_outras_contam_o_previsto(con, ana, contas):
+    for n in range(11):
+        previsto(con, ana, contas["azul"], "gasto", 1000 * (n + 1), "2027-03-26", categoria_id=nova(con, ana, n))
+    p = painel.ver(con, ana)
+    assert [c["previsto"] for c in p["categorias"]] == [11000, 10000, 9000, 8000, 7000, 6000, 5000, 4000, 6000]  # as 8 maiores e as outras juntas
+    assert p["gastos_previstos"] == 66000

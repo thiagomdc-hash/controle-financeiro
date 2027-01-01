@@ -2,6 +2,7 @@
 import io
 import math
 import re
+import threading
 import zipfile
 from collections import Counter, defaultdict
 from datetime import datetime
@@ -16,9 +17,10 @@ from .regras import Recusa
 PARTES = {"corrente": "Conta corrente", "investimento": "Investimentos"}
 COLUNAS = ("Data", "Banco", *PARTES.values())
 ARQUIVO_MAXIMO, ABERTA_MAXIMO = 5_000_000, 40_000_000  # o .xlsx é compactado: o segundo limite vale para ele aberto
-LINHAS_MAXIMO = 20_000
+LINHAS_MAXIMO, COLUNAS_MAXIMO = 20_000, 50
 NOME_MAXIMO = 60
 VALOR_MAXIMO = 10**13
+_uma_por_vez = threading.Lock()  # abrir planilha usa memória: nunca duas juntas
 
 
 def _arredondar(v: Decimal) -> int:
@@ -47,10 +49,11 @@ def _abrir(conteudo: bytes) -> list[tuple]:
         with zipfile.ZipFile(io.BytesIO(conteudo)) as z:
             aberta = sum(i.file_size for i in z.infolist())
         if aberta <= ABERTA_MAXIMO:
-            livro = openpyxl.load_workbook(io.BytesIO(conteudo), data_only=True, read_only=True)
-            aba = livro.worksheets[0]
-            aba.reset_dimensions()  # alguns programas gravam o tamanho errado
-            linhas = [r for _, r in zip(range(LINHAS_MAXIMO + 1), aba.iter_rows(values_only=True))]
+            with _uma_por_vez:
+                livro = openpyxl.load_workbook(io.BytesIO(conteudo), data_only=True, read_only=True)
+                aba = livro.worksheets[0]
+                aba.reset_dimensions()  # alguns programas gravam o tamanho errado
+                linhas = [r for _, r in zip(range(LINHAS_MAXIMO + 1), aba.iter_rows(max_col=COLUNAS_MAXIMO, values_only=True))]
     except Exception:  # arquivo de fora: qualquer defeito vira a mesma resposta
         raise Recusa("Não consegui abrir. Envie um arquivo do Excel (.xlsx).") from None
     if aberta > ABERTA_MAXIMO or len(linhas) > LINHAS_MAXIMO:
@@ -68,6 +71,7 @@ def ler_planilha(conteudo: bytes, previdencia: bool) -> tuple[dict, dict]:
     celula = lambda r, n: r[onde[n]] if onde[n] < len(r) else None
     limpo = lambda b: " ".join(str(b).split())
     saldos, vistos, avisos, lidas = {}, set(), [], 0
+    limite = seguinte(datas.hoje().isoformat()[:7])
     jeitos = defaultdict(Counter)  # o mesmo banco escrito de mais de um jeito fica com o mais usado
     for n, r in enumerate(linhas[topo + 1:], topo + 2):
         data, banco = celula(r, "Data"), celula(r, "Banco")
@@ -76,8 +80,11 @@ def ler_planilha(conteudo: bytes, previdencia: bool) -> tuple[dict, dict]:
         if not isinstance(data, datetime) or banco is None or not limpo(banco) or len(limpo(banco)) > NOME_MAXIMO:
             avisos.append(f"Linha {n}: sem data ou sem nome de banco válido. Ficou de fora.")
             continue
+        mes, banco = f"{data.year:04}-{data.month:02}", limpo(banco)
+        if not "2000-01" <= mes <= limite:  # ano digitado errado criaria milhares de meses
+            avisos.append(f"Linha {n}: {banco} tem a data {mes[5:]}/{mes[:4]}. Confira o ano. Ficou de fora.")
+            continue
         lidas += 1
-        mes, banco = f"{data:%Y-%m}", limpo(banco)
         chave = normalizar(banco)
         if (chave, mes) in vistos:
             avisos.append(f"Linha {n}: {banco} já apareceu em {data:%m/%Y}. Ficou de fora.")
@@ -120,11 +127,9 @@ def _estimar(con, usuario: int) -> None:
     saldos = {(l["banco"], l["parte"], l["mes"]): l["saldo"] for l in linhas}
     da_planilha = {l["mes"] for l in linhas if l["origem"] == "planilha"}
     todos, contas = _sequencia(da_planilha), {k[:2] for k in saldos}
-    for i, mes in enumerate(todos):
-        if mes in da_planilha:
-            continue
-        a = next(j for j in range(i, -1, -1) if todos[j] in da_planilha)
-        d = next(j for j in range(i, len(todos)) if todos[j] in da_planilha)
+    certos = [i for i, mes in enumerate(todos) if mes in da_planilha]
+    for i, a, d in ((i, a, d) for a, d in zip(certos, certos[1:]) for i in range(a + 1, d)):
+        mes = todos[i]
         for conta in contas:
             antes, depois = saldos.get((*conta, todos[a])), saldos.get((*conta, todos[d]))
             if antes is not None and depois is not None and (*conta, mes) not in saldos:
@@ -145,7 +150,7 @@ def importar(con, usuario: int, saldos: dict) -> None:
 
 def gravar_mes(con, usuario: int, mes: str, saldos: list[tuple[str, str, int | None]]) -> None:
     """Recebe só o que mudou: (banco, parte, centavos). Sem valor, tira o registro."""
-    if not re.fullmatch(r"20\d\d-(0[1-9]|1[0-2])", mes):
+    if not re.fullmatch(r"20[0-9]{2}-(0[1-9]|1[0-2])", mes):
         raise Recusa("Mês inválido.")
     with gravar(con):
         primeiro, ultimo = con.execute("SELECT min(mes), max(mes) FROM saldos_mensais WHERE usuario_id = ?", (usuario,)).fetchone()
@@ -191,7 +196,7 @@ def ver(con, usuario: int) -> dict:
     for l in linhas:
         b = partes[l["parte"]].setdefault(l["banco"], dict(saldos=[None] * len(meses), origens=[None] * len(meses)))
         b["saldos"][lugar[l["mes"]]], b["origens"][lugar[l["mes"]]] = l["saldo"], l["origem"]
-    return dict(meses=meses, partes=partes, bancos=dados_dos_bancos(con, usuario), marcas=regras.marcas(con, usuario), imagens=regras.imagens(con, usuario))
+    return dict(meses=meses, partes=partes, bancos=dados_dos_bancos(con, usuario), marcas=regras.marcas(con, usuario), pessoas=regras.pessoas(con, usuario), imagens=regras.imagens(con, usuario))
 
 
 def dados_dos_bancos(con, usuario: int) -> dict[str, dict]:
@@ -386,7 +391,12 @@ def _entrar(con, usuario: int, banco: str, parte: str, dia_a_dia: bool = False) 
 
 
 def partes_livres(con, usuario: int) -> list[dict]:
-    """As partes dos bancos da planilha que ainda não são conta do app, para a pessoa escolher numa transferência. `tem`: já há saldo nela."""
+    """Para onde dá para transferir: as partes sem conta no app, dos bancos que não estão parados."""
+    return [{k: v for k, v in p.items() if k != "ativa"} for p in _partes_sem_conta(con, usuario) if p["ativa"]]
+
+
+def _partes_sem_conta(con, usuario: int) -> list[dict]:
+    """As partes dos bancos da planilha que ainda não são conta do app, também dos bancos parados: o dinheiro deles conta no total. `tem`: já há saldo nela."""
     mes, hoje = _ultimo_mes(con, usuario), datas.hoje().isoformat()
     contas, ditos, livres = regras.listar_contas(con, usuario), dados_dos_bancos(con, usuario), []
     arquivadas = {(c["banco"], c["parte"]) for c in regras.listar_contas(con, usuario, arquivadas=True) if c["arquivada"]}
@@ -394,7 +404,7 @@ def partes_livres(con, usuario: int) -> list[dict]:
         juntas = [c for c in contas if c["banco"] == banco]
         ficha = juntas[0] | dict(nome=juntas[0]["titulo"]) if juntas else ditos.get(banco, _vazio(banco))
         com = _partes_com_saldo(con, usuario, banco)
-        if not regras.ativa_em(ficha["mudancas"], hoje) or not (juntas or com):
+        if not (juntas or com):
             continue
         tipos = {c["tipo"] for c in regras.do_grupo(con, usuario, juntas[0]["grupo"])} if juntas else set()
         for parte in PARTES:
@@ -402,13 +412,13 @@ def partes_livres(con, usuario: int) -> list[dict]:
                 continue
             saldo = _ultimo_saldo(con, usuario, banco, parte)
             livres.append({k: ficha[k] for k in ("nome", "titular", "instituicao", "apelido")} | dict(
-                banco=banco, parte=parte, saldo=saldo[1] if saldo else 0, tem=parte in com, grupo=juntas[0]["grupo"] if juntas else None))
+                banco=banco, parte=parte, saldo=saldo[1] if saldo else 0, tem=parte in com, grupo=juntas[0]["grupo"] if juntas else None, ativa=regras.ativa_em(ficha["mudancas"], hoje)))
     return livres
 
 
 def resumo(con, usuario: int, mes: str) -> dict:
     """O resumo com todos os bancos, também os da planilha que ainda não são conta do app: uma transferência entre contas não muda o total."""
-    r, livres = regras.resumo(con, usuario, mes), partes_livres(con, usuario)
+    r, livres = regras.resumo(con, usuario, mes), _partes_sem_conta(con, usuario)
     fora = sum(p["saldo"] for p in livres)
     aplicado = sum(p["saldo"] for p in livres if p["parte"] == "investimento")
     repetido = aplicado if r["investimentos"] is not None else 0  # pode ser o mesmo dinheiro que veio de uma conexão
@@ -427,6 +437,9 @@ def _ponta(con, usuario: int, p: dict, data: str) -> int:
     grupo = regras.do_grupo(con, usuario, c["grupo"])
     if pronta := next((x for x in grupo if x["tipo"] == p["tipo"]), None):
         return pronta["id"]
+    banco = next((x["banco"] for x in grupo if x["banco"]), None)
+    if banco in _nomes(con, usuario).values() and p["tipo"] in PARTES:  # a planilha pode já ter saldo neste tipo
+        return _entrar(con, usuario, banco, p["tipo"])["id"]
     return regras.criar_conta(con, usuario, c | dict(nome=c["titulo"], tipo=p["tipo"], dia_a_dia=False, saldo_inicial=0,
                                                      data_inicial=min(regras._data(data), datas.hoje().isoformat())), c["grupo"])["id"]
 
@@ -441,6 +454,8 @@ def _pedido(con, usuario: int, d: dict) -> dict:
 
 def transferir(con, usuario: int, d: dict) -> dict:
     with gravar(con):
+        if ja := regras._ja_gravado(con, usuario, d["pedido"]):
+            return regras._lancamento_por_id(con, usuario, ja)
         return regras.criar_lancamento(con, usuario, _pedido(con, usuario, d) | dict(previsto=False, pedido=d["pedido"]))
 
 
@@ -454,7 +469,7 @@ def editar_transferencia(con, usuario: int, id_: int, d: dict) -> dict:
         if novo["tipo"] == antes["tipo"]:
             return regras.editar_lancamento(con, usuario, id_, novo)
         regras.excluir_lancamento(con, usuario, id_)
-        return regras.criar_lancamento(con, usuario, novo | dict(previsto=antes["situacao"] == "previsto", pedido=None))
+        return regras.criar_lancamento(con, usuario, novo | dict(previsto=antes["situacao"] == "previsto", agendado=bool(antes["agendado"]), vencimento=antes["vencimento"] or "", pedido=None, lancado_em=antes["lancado_em"]))
 
 
 def opcoes(con, usuario: int) -> dict:
@@ -538,7 +553,10 @@ def _patrimonio(con, usuario: int) -> dict | None:
     mudancas = {b: d["mudancas"] for b, d in dados_dos_bancos(con, usuario).items()} | {c["banco"]: c["mudancas"] for c in regras.listar_contas(con, usuario) if c["banco"]}
     faltam = sum(regras.ativa_em(mudancas.get(l["banco"], []), f"{mes}-01") for l in sem_saldo)
     desde = con.execute("SELECT min(mes) FROM saldos_mensais WHERE usuario_id = ?", (usuario,)).fetchone()[0]
-    return dict(mes=mes, **partes, desde=desde, faltam=faltam)
+    # conta que já existia e não está no histórico: o que ela tinha no dia 1º. Sem isso, pareceria dinheiro novo
+    fora = sum(c["saldo_inicial"] + _movimento(con, usuario, c["id"], "", f"{mes}-01") for c in regras.listar_contas(con, usuario) if not c["abertura"] and c["data_inicial"] < f"{mes}-01")
+    meses = con.execute("SELECT mes, sum(saldo) FROM saldos_mensais WHERE usuario_id = ? GROUP BY mes ORDER BY mes DESC LIMIT 13", (usuario,)).fetchall()
+    return dict(mes=mes, **partes, desde=desde, faltam=faltam, fora=fora, meses=[list(m) for m in reversed(meses)])
 
 
 def para_hoje(con, usuario: int) -> dict:
@@ -548,9 +566,9 @@ def para_hoje(con, usuario: int) -> dict:
     dia = None
     if any(c["abertura"] for c in do_dia):
         somas = dict.fromkeys(("receita", "gasto", "outros"), 0)
-        for tipo, valor in con.execute("""SELECT l.tipo, sum(l.valor) FROM lancamentos l JOIN contas c ON c.usuario_id = l.usuario_id AND c.id = l.conta_id
+        for tipo, valor in con.execute("""SELECT CASE WHEN l.reembolso = 1 THEN 'gasto' ELSE l.tipo END, sum(l.valor) FROM lancamentos l JOIN contas c ON c.usuario_id = l.usuario_id AND c.id = l.conta_id
                 WHERE l.usuario_id = ? AND c.dia_a_dia = 1 AND c.arquivada_em IS NULL AND l.situacao = 'realizado' AND l.excluido_em IS NULL
-                AND l.data >= ? GROUP BY l.tipo""", (usuario, f"{mes}-01")):
+                AND l.data >= ? GROUP BY 1""", (usuario, f"{mes}-01")):
             somas[tipo if tipo in somas else "outros"] += valor
         dia = dict(mes=mes, partida=sum(c["saldo"] for c in do_dia) - sum(somas.values()), entradas=somas["receita"], gastos=-somas["gasto"], outros=somas["outros"],
                    faltam=sum(1 for c in do_dia if c["abertura"] and c["abertura"]["mes"] < mes))

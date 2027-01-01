@@ -27,6 +27,7 @@ Em Contas, no link **Histórico de saldos**.
 - **Celular (até 560 px):** uma coluna por mês no alto e os bancos logo embaixo.
 
 ## Limites
+- Da planilha, o app lê até 50 colunas. Data antes de 2000 ou depois do próximo mês fica de fora, com aviso da linha.
 Arquivo `.xlsx` de até 5 MB e 20 mil linhas. Ele é lido na memória e não fica guardado.
 
 ## Caminhos considerados
@@ -56,6 +57,7 @@ Programado em 01/01/2027, para a pessoa testar antes de publicar.
 - Cada conta tem nome, titular, agência, número e situação. Em "Banco | Pessoa", a pessoa é a sugestão de titular.
 - Dois nomes iguais são recusados, mesmo com titulares diferentes: o app usa o nome para escolher a conta.
 - A conta começa ativa. Cada data troca a situação: parou, voltou, parou de novo. As datas vêm em ordem, depois do começo da conta e até hoje.
+- Banco da planilha marcado como inativo continua no total, com o último saldo. Ele só deixa de aparecer para transferir.
 - Marcar como inativa não muda nenhum valor nem apaga o passado. O app só deixa de pedir o saldo nos meses em que ela já estava inativa no dia 1º.
 - Sem saldo há 3 meses ou mais, o app pergunta se a conta parou. "Continua ativa" encerra a pergunta até ela ter saldo de novo e parar outra vez.
 - Cada titular tem um marcador, com uma das 8 cores e até 2 letras. Ele é da pessoa: mudar numa conta muda em todas as dela. Sem escolha, o app sugere as iniciais e a primeira cor livre.
@@ -79,6 +81,7 @@ Tela em Contas > Rendimento (`#rendimento`), cálculo em `app/rendimento.py`. Ap
 - **Total aplicado** = saldo no dia 1º + aportes - resgates. **Rendimento** = saldo no dia 1º do mês seguinte - total aplicado.
 - As datas pesam só na porcentagem: cada movimento vale pelos dias do mês em que ficou aplicado, contando o próprio dia. A porcentagem é o rendimento sobre essa média.
 - Entre investimentos, muda cada um e não o total. Envio a terceiro saindo de um investimento conta como resgate. Receita, gasto e ajuste lançados na própria conta de investimento fazem parte do rendimento.
+- **Conta que começou depois do saldo da planilha** parte do próprio saldo inicial, aqui e em Hoje. O valor antigo de um banco que saiu da planilha não volta para a soma (erro corrigido em 01/01/2027).
 - Só há rendimento com os dois saldos informados. Estimativa não vale. Com parte dos saldos, o app apura só quem já tem.
 - Começa no último mês da planilha, que não guarda aportes, ou no primeiro aporte lançado, o que vier antes.
 - O saldo informado ali é a mesma abertura do mês de Contas. Conta de investimento feita no app passa a ter abertura por mês.
@@ -87,9 +90,16 @@ Tela em Contas > Rendimento (`#rendimento`), cálculo em `app/rendimento.py`. Ap
 ## O painel de Hoje (01/01/2027)
 - Uma tela só: painel executivo no computador e lista no celular. Modelos escolhidos na prévia.
 - **Saldo do dia a dia:** o de sempre. O previsto para o fim do mês soma os previstos das contas do dia a dia, também os atrasados.
+- **Gastos e Resultado do mês:** o destaque é o mês inteiro, com o previsto. Embaixo, o que já aconteceu. A variação compara só o que já aconteceu.
 - **Resultado do mês:** entradas menos gastos. Transferência, aporte e resgate não entram.
-- **Gastos por categoria:** até seis linhas. Se houver mais, as menores viram Outras. A porcentagem do círculo é a parte do que entrou no mês.
+- **Gastos por categoria:** as oito maiores, cada uma na cor dela. Se houver mais, as menores viram Outras. A porcentagem do círculo é a parte do que entrou no mês.
+- **Gastos previstos:** os que vencem até o fim do mês e ainda não foram pagos, também os atrasados. Cada categoria mostra o pago e, colado nele, o previsto com tracejado. O atrasado de outro mês também entra, porque conta no mês em que for pago.
+- **Com previsão:** a porcentagem do círculo passa a ser sobre o que entra no mês, com as receitas previstas. A fatura não entra na previsão, porque as compras dela já contaram.
+- **Sem nada previsto no mês,** a tabela mostra a parte de cada categoria e o mês anterior. Com previsto, mostra Pago, Previsto e Total do mês.
 - **Comparação:** contra o mês anterior até o mesmo dia. No último dia do mês, contra o mês inteiro. Só aparece quando o primeiro lançamento da pessoa é, no máximo, do dia 7 do mês anterior.
 - **Variação do patrimônio:** de uma abertura do histórico à outra. Sem ela quando falta banco ou há estimativa.
 - **Próximos compromissos:** os seis primeiros previstos, com o saldo do dia a dia depois de cada um.
 - No fim, recolhidos: Saldos e contas, e Últimos lançamentos.
+- **Saldos e contas** (modelo "Painel", 01/01/2027): o patrimônio dividido em dia a dia, aplicado, conectados e outras contas, que sempre somam o total; a evolução das últimas aberturas até agora; e as contas do dia a dia, da maior para a menor. As zeradas ficam recolhidas.
+- **Desde a abertura:** o saldo de todas as contas menos a abertura do mês. A conta fora do histórico entra com o que tinha no dia 1º. Só aparece com a abertura de todos os bancos.
+- **No mês, por conta:** sem cor de bom ou ruim, porque transferir entre contas também muda o saldo. A conta que começou no mês diz "Incluída em".

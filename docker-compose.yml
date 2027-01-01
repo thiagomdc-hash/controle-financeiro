@@ -16,6 +16,8 @@ services:
     networks: [caddy]
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
+    mem_limit: 768m  # se algo der errado aqui, o resto do servidor continua
+    pids_limit: 200
 
 volumes:
   dados:

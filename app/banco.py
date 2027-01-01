@@ -49,9 +49,13 @@ def copiar(origem: Path, destino: Path) -> None:
         para.execute("PRAGMA journal_mode=DELETE")
         if para.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
             raise RuntimeError("A cópia do banco saiu com defeito")
-    finally:
+    except BaseException:
         de.close()
         para.close()
+        parcial.unlink(missing_ok=True)
+        raise
+    de.close()
+    para.close()
     parcial.replace(destino)
 
 

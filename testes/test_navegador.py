@@ -107,9 +107,33 @@ def lancar(p, valor, descricao, **campos):
     if "categoria" in campos:
         j.get_by_label("Categoria").select_option(label=campos["categoria"])
     if "data" in campos:
-        j.get_by_label("Data").fill(campos["data"])
+        if campos.get("tipo") == "Transferência":
+            j.get_by_label("Data").fill(campos["data"])
+        elif campos["data"] > p.evaluate("new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date())"):
+            j.locator("[data-v=aberto]").click()
+            j.get_by_label("Vence em").fill(campos["data"])
+        else:
+            j.get_by_label("Pago em").or_(j.get_by_label("Recebido em")).locator("visible=true").fill(campos["data"])
     j.get_by_role("button", name="Salvar").click()
     expect(j).to_be_hidden()
+
+
+def confirmar(p, nome, dia=None):
+    p.get_by_role("button", name=f"Mudar a situação: {nome}").click()
+    j = p.get_by_role("dialog")
+    j.locator("[data-v=pago]").click()
+    if dia:
+        j.get_by_label("Pago em").fill(dia)
+    j.get_by_role("button", name="Salvar").click()
+    expect(j).to_be_hidden()
+
+
+def por_dia_lancado(p):
+    """No celular, a ordem fica com os filtros, recolhida."""
+    abre = p.get_by_role("button", name="Conta, categoria e busca")
+    if abre.is_visible() and abre.get_attribute("aria-expanded") == "false":
+        abre.click()
+    p.get_by_role("button", name="Por dia lançado").click()
 
 
 def itens(p):
@@ -143,7 +167,7 @@ def test_uso_normal(pagina):
     futuro = p.evaluate("new Date(Date.now() + 3 * 864e5).toISOString().slice(0, 10)")
     lancar(p, "9900", "Academia", data=futuro)
     expect(p.locator(".hero")).to_have_text("R$3.309,67")
-    p.get_by_role("button", name="Marcar como pago: Academia").click()
+    confirmar(p, "Academia")
     expect(p.locator(".hero")).to_have_text("R$3.210,67")
     aviso(p).get_by_role("button", name="Desfazer").click()
     expect(p.locator(".hero")).to_have_text("R$3.309,67")
@@ -225,7 +249,7 @@ def test_topo_congelado(pagina, tmp_path):
             p.goto(f"/#{tela}")
             expect(p.locator(f'.top a[href="#{tela}"]')).to_have_attribute("aria-current", "page")
             if tela == "indicadores":
-                expect(p.locator(".principal, .ind")).to_have_count(12)
+                expect(p.locator(".principal, .ind")).to_have_count(11)
             p.evaluate("scrollTo(0, 0)")
             p.wait_for_timeout(80)
             antes = p.evaluate(medir)
@@ -253,7 +277,10 @@ def guardar_indicadores(pasta, buscado):
              for n, v, d in (("dolar", 5.7164, 0.74), ("euro", 6.0544, -0.43), ("ibovespa", 168104.04, 0), ("bitcoin_usd", 50955.07, 5.96))}
     itens |= {n: dict(valor=v, quando=dia.isoformat(), buscado=busca, serie=diaria(v)) for n, v in (("selic", 13.75), ("cdi", 13.65), ("poupanca", 0.6714))}
     itens |= {n: dict(valor=5.2, no_mes=0.36, quando="2026-11-01", buscado=busca, serie=mensal) for n in ("ipca", "igpm", "inpc")}
-    itens["previsao"] = dict(valor=5.38, ano=2027, quando=dia.isoformat(), buscado=busca, serie=diaria(5.38))
+    ano = buscado.year
+    for n, v in (("dolar", 5.55), ("selic", 12.75), ("ipca", 5.38), ("igpm", 4.77)):
+        itens[n] |= dict(projetado_em=dia.isoformat(), projetado_anos=[[ano + k, round(v - k / 2, 2), v - 2, v + 2] for k in range(3)])
+    itens["selic"]["projetado_pontos"] = [[f"{ano + 1}-06-17", 12.5, 11, 14, f"R4/{ano + 1}"]]
     (pasta / "indicadores.json").write_text(json.dumps(dict(fontes={}, itens=itens)), encoding="utf-8")
     return antes
 
@@ -270,7 +297,7 @@ def test_indicadores(pagina, tmp_path):
     expect(p.get_by_role("button", name="Ibovespa")).to_contain_text(f"{antes:%d/%m} às 18:00")
     expect(p.get_by_role("button", name="IGP-M")).to_contain_text("12 meses, até 11/2026")
     expect(p.locator(".band")).to_contain_text(f"Última busca hoje às {agora:%H:%M}")
-    expect(p.locator(".principal, .ind")).to_have_count(12)
+    expect(p.locator(".principal, .ind")).to_have_count(11)
     expect(p.locator(".notice")).to_have_count(0)
     for largura in (320, 360, 390, 820, 960, 1280):
         p.set_viewport_size(dict(width=largura, height=844))
@@ -292,6 +319,41 @@ def test_indicadores(pagina, tmp_path):
     expect(p.get_by_role("dialog")).to_have_count(0)
 
 
+def test_indicadores_com_projecao(pagina, tmp_path):
+    p, agora = pagina, datetime.now(BRASILIA)
+    guardar_indicadores(tmp_path, agora)
+    p.goto("/#indicadores")
+    dolar = p.get_by_role("button", name="Dólar")
+    expect(dolar.locator(".anos-p")).to_contain_text(f"Fim de {agora.year}")
+    expect(dolar.locator(".anos-p")).to_contain_text("5,55")
+    expect(p.get_by_role("button", name="IGP-M")).to_contain_text(f"4,77% em {agora.year}")
+    expect(p.locator(".futuro")).to_have_count(4)  # o euro, a bolsa e os outros seguem sem projeção
+    expect(p.locator("main")).to_contain_text("É o que o mercado espera, não uma garantia")
+    expect(p.get_by_role("button", name="Previsão do IPCA")).to_have_count(0)
+    for largura in (320, 390, 820, 1280):
+        p.set_viewport_size(dict(width=largura, height=844))
+        assert p.evaluate("""[...document.querySelectorAll('.futuro:not(.mini)')].every(f => { const r = f.getBoundingClientRect(), i = f.querySelector('i').getBoundingClientRect(), s = f.querySelector('s').getBoundingClientRect();
+            return i.left >= r.left - 5 && i.right <= r.right + 5 && s.width > r.width / 3 && Math.abs(s.right - r.right) < 1; })"""), largura
+    p.get_by_role("button", name="Selic").click()
+    d = p.get_by_role("dialog", name="Selic")
+    expect(d.get_by_role("button", name="Projeção")).to_have_attribute("aria-pressed", "true")
+    expect(d.get_by_text(f"Fim de {agora.year}").locator("..")).to_contain_text("12,75% de 10,75% a 14,75%")
+    caixa = d.locator(".grafico").bounding_box()
+    d.locator(".grafico").hover(position=dict(x=caixa["width"] - 2, y=80))
+    expect(d.locator(".datas")).to_contain_text(f"projetado para o fim de {agora.year + 1}")
+    d.locator(".grafico").hover(position=dict(x=3, y=80))
+    expect(d.locator(".datas")).not_to_contain_text("projetado")
+    for largura in (320, 1280):
+        p.set_viewport_size(dict(width=largura, height=844))
+        foto(p, f"indicadores-projecao-{largura}")
+    d.get_by_role("button", name="12 meses").click()
+    expect(d.locator(".leque")).to_have_count(0)
+    expect(d).to_contain_text("Maior no período")
+    d.get_by_role("button", name="Fechar").click()
+    p.get_by_role("button", name="Euro").click()
+    expect(p.get_by_role("dialog", name="Euro").get_by_role("button", name="Projeção")).to_have_count(0)
+
+
 def test_indicadores_completam_sozinhos_na_primeira_busca(pagina, tmp_path):
     p = pagina
     guardar_indicadores(tmp_path, datetime.now(BRASILIA))
@@ -301,7 +363,7 @@ def test_indicadores_completam_sozinhos_na_primeira_busca(pagina, tmp_path):
     p.goto("/#indicadores")
     expect(p.locator(".principal, .ind")).to_have_count(1)
     arquivo.write_text(json.dumps(tudo), encoding="utf-8")
-    expect(p.locator(".principal, .ind")).to_have_count(12, timeout=15000)
+    expect(p.locator(".principal, .ind")).to_have_count(11, timeout=15000)
 
 
 def test_indicadores_que_faltam_avisam(pagina, tmp_path):
@@ -402,7 +464,7 @@ def test_recusado_no_envio_pode_ser_corrigido(pagina):
     j = p.get_by_role("dialog")
     j.get_by_role("button", name="Salvar").click()
     expect(j.get_by_text("Escolha a conta.")).to_be_visible()
-    j.locator(".pair select").first.select_option(label="Banco Azul")
+    j.get_by_role("combobox", name="Conta", exact=True).select_option(label="Banco Azul")
     j.get_by_role("button", name="Salvar").click()
     expect(j).to_be_hidden()
     expect(p.get_by_text("Precisa de correção")).to_have_count(0)
@@ -461,7 +523,9 @@ def test_investimentos_do_belvo(pagina):
         foto(p, f"belvo-4-contas-{largura}")
     p.goto("/#hoje")
     abrir(p, "Saldos e contas")
-    expect(p.get_by_text("Patrimônio total")).to_be_visible()
+    expect(p.locator(".saldos .total-s")).to_have_text("R$\u00a09.274,15")
+    expect(p.locator(".saldos")).to_contain_text("Conectados")
+    expect(p.locator(".saldos")).to_contain_text("já está nos conectados")
     foto(p, "belvo-6-hoje-390")
     p.goto("/#contas")
     linha.click()

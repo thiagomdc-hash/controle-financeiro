@@ -28,7 +28,7 @@ def test_escolher_contas_e_ver_o_saldo_partir_da_abertura(pagina):
     p = pagina
     mes = historia(p, Banco_Azul=(500000, 9000000), Banco_Verde=(120000, None), Banco_Lilas=(0, 100))
     expect(p.locator("main")).to_contain_text("O histórico tem a abertura do mês em 2 contas correntes")
-    expect(valor(p, "Total")).to_have_text("R$\u00a096.201,00")
+    expect(p.locator(".saldos .total-s")).to_have_text("R$\u00a096.201,00")
     foto(p, "abertura-convite-390")
     p.get_by_role("link", name="Escolher o que entra em Hoje").click()
     expect(p.get_by_label("Banco Azul")).to_be_checked()
@@ -42,13 +42,13 @@ def test_escolher_contas_e_ver_o_saldo_partir_da_abertura(pagina):
     expect(p.locator("main .hero")).to_have_text("R$5.000,00")
     lancar(p, "3250", "Padaria", categoria="Alimentação")
     expect(p.locator("main .hero")).to_have_text("R$4.967,50")
-    expect(valor(p, f"Abertura de {mes}")).to_have_text("R$\u00a05.000,00")
-    expect(valor(p, "Gastos")).to_have_text("-R$\u00a032,50")
+    expect(p.locator(".saldos")).to_contain_text(f"-R$\u00a032,50 desde a abertura de {mes}")
     for largura in (320, 390, 768, 1280):
         p.set_viewport_size(dict(width=largura, height=844))
         cabe(p)
         foto(p, f"abertura-hoje-{largura}")
     abrir(p, "Saldos e contas")
+    expect(p.locator(".conta-s").filter(has_text="Banco Azul")).to_contain_text("-R$\u00a032,50 no mês")
     p.get_by_role("link", name="Ver desde").click()
     expect(p.get_by_role("group", name="O que mostrar")).to_be_visible()
 
