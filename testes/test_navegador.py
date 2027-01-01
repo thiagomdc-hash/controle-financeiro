@@ -702,7 +702,8 @@ def test_versao_aparece_em_ajustes(pagina):
 
 def test_icones_ganham_cor_so_na_tela_aberta(pagina):
     p = pagina
-    cores = lambda: p.locator(".top svg").evaluate_all("""ss => ss.map(s => [...s.querySelectorAll('*')].some(e => !['none', ''].includes(getComputedStyle(e).fill)))""")
+    # Acha e lê no mesmo passo: a tela pode se redesenhar no meio, e ícone que saiu da página não tem cor
+    cores = lambda: p.evaluate("""() => [...document.querySelectorAll('.top svg')].map(s => [...s.querySelectorAll('*')].some(e => !['none', ''].includes(getComputedStyle(e).fill)))""")
     menu = ["hoje", "lancamentos", "contas", "planos", "relatorios", "indicadores"]
     for largura in (390, 1280):
         p.set_viewport_size(dict(width=largura, height=844))
