@@ -45,10 +45,12 @@ Em 31/12/2026:
 - **Moedas sem carregar:** a AwesomeAPI não respondeu ao servidor. Dólar, euro e bitcoin ganharam o Yahoo como reserva, e a tela avisa o que faltar. No ar desde 31/12/2026.
 - **Ícone de atualizar** (topo de todas as telas): traz os dados e a versão nova do app. No ar desde 31/12/2026.
 - **Histórico de saldos** (planilha antiga, saldo do mês, estimativa dos meses que faltam): programado em Contas, com testes e dados fictícios. No ar desde 31/12/2026. Em 01/01/2027, o saldo passou de fechamento para **abertura do mês**, decisão da pessoa. No ar, com a planilha real enviada.
-- **Hoje pela abertura do mês** (bancos do histórico viram contas, e o saldo parte da abertura): programado na ramificação `feat/hoje-pela-abertura`, com testes. Aprovado em 01/01/2027. Na main; falta atualizar a stack.
-- **Contas e histórico numa página só** (meses no alto, contas do mês embaixo ou ao lado): programada na mesma ramificação, com testes. Aprovado em 01/01/2027. Na main; falta atualizar a stack.
-- **Curva do tempo** (escolhe o período em Contas, no lugar da fileira de anos): programada, com testes. Aprovada em 01/01/2027. Falta atualizar a stack.
-- **Tela de entrada** no padrão do Orbita (símbolo, nome e botão do Google com contorno): programada, com testes. Falta atualizar a stack.
+- **Hoje pela abertura do mês** (bancos do histórico viram contas, e o saldo parte da abertura): programado na ramificação `feat/hoje-pela-abertura`, com testes. Aprovado em 01/01/2027. No ar desde 01/01/2027.
+- **Contas e histórico numa página só** (meses no alto, contas do mês embaixo ou ao lado): programada na mesma ramificação, com testes. Aprovado em 01/01/2027. No ar desde 01/01/2027.
+- **Curva do tempo** (escolhe o período em Contas, no lugar da fileira de anos): programada, com testes. Aprovada em 01/01/2027. No ar desde 01/01/2027.
+- **Contas cadastradas** (nome, titular, agência, número e desde quando a conta parou ou voltou): programada na ramificação `feat/contas-cadastradas`, com testes. Aprovada em 01/01/2027. Falta atualizar a stack. Cada titular tem um marcador com cor e letras, modelo 1 da prévia.
+- **Ícones do símbolo** (menu e topo em traço, com cor só na tela aberta): programados na mesma ramificação, com testes. Aprovados em 01/01/2027. Falta atualizar a stack.
+- **Tela de entrada** no padrão do Orbita (símbolo, nome e botão do Google com contorno): programada, com testes. No ar desde 01/01/2027.
 - **Nome FinUP:** trocado no código e na stack.
 - **Versão do app:** aparece no fim de Ajustes e na tela de entrada. O código e a data saem dos arquivos, sem número para trocar à mão.
 - **Fase 2** (contas que se repetem, "Livre no mês" e Hoje completa): não começou. A prévia aprovada da tela Hoje é `previa/hoje.html`.

@@ -15,17 +15,18 @@ export function h(tag, props = {}, ...filhos) {
   return el;
 }
 
+// As formas vêm do símbolo do FinUP. c1, c2 e c3 são as partes que ganham as cores dele na tela aberta (ver o CSS)
 const DESENHOS = {
-  hoje: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
-  lancamentos: '<path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/>',
-  contas: '<path d="M3 7h18v12H3zM3 11h18M7 15h3"/>',
-  planos: '<path d="M5 21V4M5 5h13l-3 4 3 4H5"/>',
-  relatorios: '<path d="M5 20v-6M12 20V4M19 20v-9"/>',
-  indicadores: '<path d="m3 17 6-6 4 4 8-9M15 6h6v6"/>',
-  ajustes: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
-  olho: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
-  olhoFechado: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path d="M4 20 20 4"/>',
-  atualizar: '<path d="M20 12a8 8 0 1 1-2.6-5.9M20 3.5V8h-4.5"/>',
+  hoje: '<circle class="c2" cx="12" cy="12" r="5.6"/><path d="M12 9v3.2l2 1.2M12 1.8v2.2M12 20v2.2M1.8 12H4M20 12h2.2M4.8 4.8l1.5 1.5M17.7 17.7l1.5 1.5M19.2 4.8l-1.5 1.5M6.3 17.7l-1.5 1.5"/>',
+  lancamentos: '<path class="c1" d="M3.5 3.5h4v4h-4z"/><path class="c2" d="M3.5 10h4v4h-4z"/><path class="c3" d="M3.5 16.5h4v4h-4z"/><path d="M11.5 5.5h9M11.5 12h9M11.5 18.5h6"/>',
+  contas: '<path class="c1" d="M4 11h4v9.5H4z"/><path class="c2" d="M10 11h4v9.5h-4z"/><path class="c3" d="M16 11h4v9.5h-4z"/><path d="M3 8.6 12 3l9 5.6zM3 20.5h18"/>',
+  planos: '<path class="c2" d="M6.5 4h12l-3 4 3 4h-12z"/><path d="M6.5 4v16.5M3 20.5h8"/>',
+  relatorios: '<path class="c1" d="M4 20.5V15h4v5.5"/><path class="c2" d="M10 20.5V11h4v9.5"/><path class="c3" d="M16 20.5V5h4v15.5"/><path d="M3 20.5h18"/>',
+  indicadores: '<path class="c3" stroke="none" d="M3 17l5.5-5.5 3.5 3.5 7.5-7.5v13H3z"/><path d="M3 17l5.5-5.5 3.5 3.5 8.5-8.5M15.5 6.5h5v5M3 20.5h18"/>',
+  ajustes: '<path d="M3.5 7.5h9.4M18.1 7.5h2.4M3.5 16.5h2.4M11.1 16.5h9.4"/><circle class="c2" cx="15.5" cy="7.5" r="2.6"/><circle class="c3" cx="8.5" cy="16.5" r="2.6"/>',
+  olho: '<path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  olhoFechado: '<path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12z"/><circle class="c2 sempre" cx="12" cy="12" r="3"/><path d="M4 20 20 4"/>',
+  atualizar: '<path d="M19 7.1A8.6 8.6 0 0 0 4 15.2M19.3 3.6 19 7.1l-3.5-.3M5 16.9A8.6 8.6 0 0 0 20 8.8M4.7 20.4l.3-3.5 3.5.3"/>',
   antes: '<path d="m15 5-7 7 7 7"/>',
   depois: '<path d="m9 5 7 7-7 7"/>',
 };

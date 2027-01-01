@@ -80,8 +80,39 @@ def _conta_por_id(con, usuario, id_) -> dict:
     return _contas(con, usuario, "AND c.id=?", id_)[0]
 
 
+def ficha(c) -> dict:
+    """Titular e situação, iguais na conta do app e no banco que só existe no histórico."""
+    return dict(titular=c["titular"], mudancas=[m for m in c["mudancas"].split(",") if m], continua=c["continua"])
+
+
+def ativa_em(mudancas: list[str], dia: str) -> bool:
+    """A conta começa ativa, e cada data troca a situação."""
+    return sum(m <= dia for m in mudancas) % 2 == 0
+
+
+def _titular(texto: str) -> str:
+    texto = " ".join(texto.split())
+    if len(texto) > 60:
+        raise Recusa("Escreva o titular com até 60 letras.")
+    return texto
+
+
+def _mudancas(lista: list[str], inicio: str) -> str:
+    """Datas em que a conta parou ou voltou, em ordem, entre o começo dela e hoje."""
+    if len(lista) > 40:
+        raise Recusa("São mudanças demais para uma conta.")
+    lista = [_data(m) for m in lista]
+    if lista and lista[-1] > datas.hoje().isoformat():
+        raise Recusa("A data não pode ser no futuro.")
+    if lista and lista[0] <= inicio:
+        raise Recusa(f"A data precisa ser depois de {datas.br(inicio)}, quando a conta começou.")
+    if any(b <= a for a, b in zip(lista, lista[1:])):
+        raise Recusa("Cada data precisa ser depois da anterior.")
+    return ",".join(lista)
+
+
 def _conta_publica(c) -> dict:
-    return {k: c[k] for k in ("id", "nome", "tipo", "saldo_inicial", "data_inicial", "saldo", "agencia", "numero")} | {
+    return {k: c[k] for k in ("id", "nome", "tipo", "saldo_inicial", "data_inicial", "saldo", "agencia", "numero")} | ficha(c) | {
         "dia_a_dia": bool(c["dia_a_dia"]), "arquivada": bool(c["arquivada_em"]),
         "ja_conectada": None if c["ja_conectada"] is None else bool(c["ja_conectada"]), "banco": c["banco"],
         "abertura": c["abertura_mes"] and dict(mes=c["abertura_mes"], saldo=c["abertura_saldo"])}

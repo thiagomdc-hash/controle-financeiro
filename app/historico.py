@@ -191,14 +191,85 @@ def ver(con, usuario: int) -> dict:
     for l in linhas:
         b = partes[l["parte"]].setdefault(l["banco"], dict(saldos=[None] * len(meses), origens=[None] * len(meses)))
         b["saldos"][lugar[l["mes"]]], b["origens"][lugar[l["mes"]]] = l["saldo"], l["origem"]
-    return dict(meses=meses, partes=partes, bancos=dados_dos_bancos(con, usuario))
+    return dict(meses=meses, partes=partes, bancos=dados_dos_bancos(con, usuario), marcas=marcas(con, usuario))
 
 
 def dados_dos_bancos(con, usuario: int) -> dict[str, dict]:
     """O que a pessoa escreveu sobre cada banco. Não muda os saldos nem cria conta."""
     nomes = _nomes(con, usuario)
-    return {nomes[d["chave"]]: {k: d[k] for k in ("nome", "agencia", "numero")}
-            for d in con.execute("SELECT * FROM dados_do_banco WHERE usuario_id = ? ORDER BY chave", (usuario,)) if d["chave"] in nomes}
+    publico = lambda d: {k: d[k] for k in ("nome", "agencia", "numero")} | regras.ficha(d)
+    ditos = {nomes[d["chave"]]: publico(d) for d in con.execute("SELECT * FROM dados_do_banco WHERE usuario_id = ? ORDER BY chave", (usuario,)) if d["chave"] in nomes}
+    # a conta do app foi arquivada: o banco continua no histórico, com o que ela dizia
+    for c in con.execute("SELECT * FROM contas WHERE usuario_id = ? AND banco IS NOT NULL AND arquivada_em IS NOT NULL ORDER BY id DESC", (usuario,)):
+        if c["banco"] in nomes.values():
+            ditos.setdefault(c["banco"], publico(c))
+    return ditos
+
+
+def _inicio(con, usuario: int, banco: str) -> str:
+    """Dia em que o banco aparece com saldo pela primeira vez."""
+    mes = con.execute("SELECT coalesce(min(CASE WHEN saldo <> 0 THEN mes END), min(mes)) FROM saldos_mensais WHERE usuario_id = ? AND banco = ?", (usuario, banco)).fetchone()[0]
+    return f"{mes}-01"
+
+
+def _nome_livre(con, usuario: int, nome: str, menos: str | None) -> None:
+    """Nenhum outro banco do histórico nem conta do app pode ter este nome."""
+    ditos, contas = dados_dos_bancos(con, usuario), [c for c in regras.listar_contas(con, usuario) if not menos or c["banco"] != menos]
+    ligados = {c["banco"] for c in contas}
+    outros = {normalizar(ditos[b]["nome"] if b in ditos else b) for b in _nomes(con, usuario).values() if b != menos and b not in ligados}
+    if normalizar(nome) in outros | {normalizar(c["nome"]) for c in contas}:
+        raise Recusa("Já existe uma conta com esse nome.", 409)
+
+
+CORES_DA_MARCA = ("dourado", "verde", "azul", "terra", "lilas", "agua", "bege", "cinza")
+
+
+def marcas(con, usuario: int) -> dict[str, dict]:
+    """O marcador de cada titular: uma cor e até 2 letras."""
+    return {m["titular"]: dict(cor=m["cor"], letras=m["letras"]) for m in con.execute("SELECT * FROM marcas_do_titular WHERE usuario_id = ? ORDER BY titular", (usuario,))}
+
+
+def _gravar_marcas(con, usuario: int, novas: dict[str, dict] | None) -> None:
+    for quem, m in (novas or {}).items():
+        quem, letras = regras._titular(quem), m["letras"].strip().upper()
+        if not quem or m["cor"] not in CORES_DA_MARCA or not 1 <= len(letras) <= 2:
+            raise Recusa("Escolha uma cor da lista e até 2 letras para o marcador.")
+        con.execute("INSERT OR REPLACE INTO marcas_do_titular (usuario_id, titular, cor, letras) VALUES (?,?,?,?)", (usuario, quem, m["cor"], letras))
+
+
+def editar_ficha(con, usuario: int, id_: int, d: dict) -> dict:
+    """Nome, titular, agência, número e situação de uma conta do app. Não muda o saldo."""
+    with gravar(con):
+        regras._conta_ativa(con, usuario, id_)
+        c, nome = regras._conta_por_id(con, usuario, id_), regras._nome(d["nome"])
+        if normalizar(nome) != normalizar(c["nome"]):
+            _nome_livre(con, usuario, nome, c["banco"])
+        inicio = min(c["data_inicial"], _inicio(con, usuario, c["banco"])) if c["banco"] else c["data_inicial"]
+        agencia, numero = ("", "") if c["tipo"] == "carteira" else (regras.numero_no_banco(d["agencia"]), regras.numero_no_banco(d["numero"]))
+        con.execute("UPDATE contas SET nome = ?, titular = ?, agencia = ?, numero = ?, mudancas = ? WHERE usuario_id = ? AND id = ?",
+                    (nome, regras._titular(d["titular"]), agencia, numero, regras._mudancas(d["mudancas"], inicio), usuario, id_))
+        _gravar_marcas(con, usuario, d.get("marcas"))
+    return regras._conta_por_id(con, usuario, id_)
+
+
+def _gravar_dados(con, usuario: int, banco: str, d: dict) -> None:
+    con.execute("INSERT OR REPLACE INTO dados_do_banco (usuario_id, chave, nome, agencia, numero, titular, mudancas, continua) VALUES (?,?,?,?,?,?,?,?)",
+                (usuario, normalizar(banco), d["nome"], d["agencia"], d["numero"], d["titular"], ",".join(d["mudancas"]), d["continua"]))
+
+
+def _vazio(banco: str) -> dict:
+    return dict(nome=banco, agencia="", numero="", titular=None, mudancas=[], continua="")
+
+
+def continua_ativa(con, usuario: int, banco: str) -> None:
+    """A pessoa disse que a conta sem saldo não parou. Se ela tiver saldo de novo e parar, o app volta a perguntar."""
+    with gravar(con):
+        banco = _nomes(con, usuario).get(normalizar(banco))
+        if not banco:
+            raise Recusa("Este banco não está no histórico.", 404)
+        mes = con.execute("SELECT coalesce(max(mes), '') FROM saldos_mensais WHERE usuario_id = ? AND banco = ? AND saldo <> 0", (usuario, banco)).fetchone()[0]
+        if not con.execute("UPDATE contas SET continua = ? WHERE usuario_id = ? AND banco = ? AND arquivada_em IS NULL", (mes, usuario, banco)).rowcount:
+            _gravar_dados(con, usuario, banco, dados_dos_bancos(con, usuario).get(banco, _vazio(banco)) | dict(continua=mes))
 
 
 def editar_banco(con, usuario: int, banco: str, d: dict) -> None:
@@ -206,13 +277,16 @@ def editar_banco(con, usuario: int, banco: str, d: dict) -> None:
         nomes, chave, nome = _nomes(con, usuario), normalizar(banco), regras._nome(d["nome"])
         if chave not in nomes:
             raise Recusa("Este banco não está no histórico.", 404)
-        outros = {k: b for k, b in nomes.items() if k != chave}
-        ditos = dados_dos_bancos(con, usuario)
-        usados = {normalizar(ditos[b]["nome"] if b in ditos else b) for b in outros.values()} | {normalizar(c["nome"]) for c in regras.listar_contas(con, usuario) if c["banco"] != nomes[chave]}
-        if normalizar(nome) in usados:
-            raise Recusa("Já existe uma conta com esse nome.", 409)
-        con.execute("INSERT INTO dados_do_banco VALUES (?,?,?,?,?) ON CONFLICT DO UPDATE SET nome = excluded.nome, agencia = excluded.agencia, numero = excluded.numero",
-                    (usuario, chave, nome, regras.numero_no_banco(d["agencia"]), regras.numero_no_banco(d["numero"])))
+        banco = nomes[chave]
+        _nome_livre(con, usuario, nome, banco)
+        antes = dados_dos_bancos(con, usuario).get(banco, _vazio(banco))
+        novo = dict(nome=nome, agencia=regras.numero_no_banco(d["agencia"]), numero=regras.numero_no_banco(d["numero"]))
+        if d.get("titular") is not None:
+            novo["titular"] = regras._titular(d["titular"])
+        if d.get("mudancas") is not None:
+            novo["mudancas"] = [m for m in regras._mudancas(d["mudancas"], _inicio(con, usuario, banco)).split(",") if m]
+        _gravar_dados(con, usuario, banco, antes | novo)
+        _gravar_marcas(con, usuario, d.get("marcas"))
 
 
 # ---------- o histórico nas contas ----------
@@ -267,15 +341,17 @@ def ligar(con, usuario: int, escolhas: list[dict]) -> None:
                 con.execute("UPDATE contas SET dia_a_dia = ? WHERE usuario_id = ? AND id = ?", (int(e["usar"]), usuario, b["conta_id"]))
             elif e["usar"]:
                 con.execute("UPDATE contas SET banco = NULL WHERE usuario_id = ? AND banco = ? AND arquivada_em IS NOT NULL", (usuario, b["banco"]))
-                id_ = e["conta_id"]
+                id_, dito = e["conta_id"], ditos.get(b["banco"], _vazio(b["banco"]))
                 if id_ is None:
-                    dito = ditos.get(b["banco"], dict(nome=b["banco"], agencia="", numero=""))
                     campos = regras._validar_conta(con, usuario, dict(nome=dito["nome"], tipo="corrente", dia_a_dia=True, saldo_inicial=b["saldo"], data_inicial=f"{agora['mes']}-01"))
                     id_ = con.execute("INSERT INTO contas (nome, tipo, dia_a_dia, saldo_inicial, data_inicial, usuario_id, agencia, numero) VALUES (?,?,?,?,?,?,?,?)", (*campos, usuario, dito["agencia"], dito["numero"])).lastrowid
                 elif id_ not in livres:
                     raise Recusa("Cada banco precisa de uma conta corrente só dele.")
                 livres.discard(id_)
-                con.execute("UPDATE contas SET banco = ?, dia_a_dia = 1 WHERE usuario_id = ? AND id = ?", (b["banco"], usuario, id_))
+                con.execute("""UPDATE contas SET banco = ?, dia_a_dia = 1, titular = coalesce(titular, ?), mudancas = CASE mudancas WHEN '' THEN ? ELSE mudancas END,
+                    continua = CASE continua WHEN '' THEN ? ELSE continua END WHERE usuario_id = ? AND id = ?""",
+                            (b["banco"], dito["titular"], ",".join(dito["mudancas"]), dito["continua"], usuario, id_))
+                con.execute("DELETE FROM dados_do_banco WHERE usuario_id = ? AND chave = ?", (usuario, normalizar(b["banco"])))
 
 
 def _diferenca(con, usuario: int, c: dict) -> dict | None:
@@ -296,9 +372,11 @@ def _patrimonio(con, usuario: int) -> dict | None:
     if not mes:
         return None
     partes = {p: 0 for p in PARTES} | dict(con.execute("SELECT parte, sum(saldo) FROM saldos_mensais WHERE usuario_id = ? AND mes = ? GROUP BY parte", (usuario, mes)).fetchall())
-    faltam = con.execute("""SELECT count(DISTINCT a.banco) FROM saldos_mensais a WHERE a.usuario_id = ? AND a.saldo <> 0
+    sem_saldo = con.execute("""SELECT DISTINCT a.banco FROM saldos_mensais a WHERE a.usuario_id = ? AND a.saldo <> 0
         AND a.mes = (SELECT max(mes) FROM saldos_mensais WHERE usuario_id = a.usuario_id AND mes < ?)
-        AND NOT EXISTS (SELECT 1 FROM saldos_mensais d WHERE (d.usuario_id, d.banco, d.parte, d.mes) = (a.usuario_id, a.banco, a.parte, ?))""", (usuario, mes, mes)).fetchone()[0]
+        AND NOT EXISTS (SELECT 1 FROM saldos_mensais d WHERE (d.usuario_id, d.banco, d.parte, d.mes) = (a.usuario_id, a.banco, a.parte, ?))""", (usuario, mes, mes)).fetchall()
+    mudancas = {b: d["mudancas"] for b, d in dados_dos_bancos(con, usuario).items()} | {c["banco"]: c["mudancas"] for c in regras.listar_contas(con, usuario) if c["banco"]}
+    faltam = sum(regras.ativa_em(mudancas.get(l["banco"], []), f"{mes}-01") for l in sem_saldo)
     desde = con.execute("SELECT min(mes) FROM saldos_mensais WHERE usuario_id = ?", (usuario,)).fetchone()[0]
     return dict(mes=mes, **partes, desde=desde, faltam=faltam)
 

@@ -1,6 +1,7 @@
 // Contas e histórico de saldos numa página só: os meses no alto, e quanto havia em cada conta na abertura do mês, no começo do dia 1º.
+import { ativaEm, cadastro, janelaFicha, marcasDe, quemE } from "./cadastro.js";
 import { carregar, contasAtivas, estado } from "./estado.js";
-import { campo, janela, janelaConta } from "./janelas.js";
+import { campo, janela, janelaConta, TIPOS_DE_CONTA } from "./janelas.js";
 import { contas as soContas, dadosDoBanco, faixa, foraDoHistorico, vazio } from "./telas.js";
 import { curva } from "./curva.js";
 import { $, api, avisar, brl, h, icone, maiuscula, nomeDoMes, partes, plural, somarMes, valoresEscondidos } from "./util.js";
@@ -46,6 +47,10 @@ const mesAno = (m) => `${m.slice(5)}/${m.slice(0, 4)}`;
 const nomeCurto = (m) => MESES[+m.slice(5) - 1];
 /** A conta do app ligada a este banco, se houver. */
 const contaDe = (b) => contasAtivas().find((c) => c.banco === b);
+/** Titular, agência e situação: da conta do app ou, sem ela, do próprio banco. */
+const fichaDe = (b) => contaDe(b) ?? dados.bancos[b] ?? { nome: b, agencia: "", numero: "", titular: null, mudancas: [], continua: "" };
+/** Na abertura daquele mês, a conta ainda estava ativa? */
+const ativaNo = (b, m) => ativaEm(fichaDe(b).mudancas, `${m}-01`);
 /** O nome que a pessoa deu. Na planilha, o banco continua com o dele. */
 const apelido = (b) => contaDe(b)?.nome ?? dados.bancos[b]?.nome ?? b;
 const tituloDe = (m) => `${nomeCurto(m)} de ${m.slice(0, 4)}`;
@@ -71,7 +76,7 @@ const estimado = (m) => todosOsBancos().some((b) => DUAS.some((p) => registro(b,
 function origem(m) {
   const tipos = new Set(escolhidos().flatMap((b) => partesDaAba().map((p) => registro(b, p, m).origem)));
   const nomes = [["planilha", "planilha"], ["manual", "digitado"], ["estimado", "estimado"]].filter(([t]) => tipos.has(t)).map(([, n]) => n);
-  const faltam = tipos.has("manual") && !estimado(m) ? escolhidos().filter((b) => partesDaAba().some((p) => saldoDe(b, p, somarMes(m, -1)) && saldoDe(b, p, m) === null)).length : 0;
+  const faltam = tipos.has("manual") && !estimado(m) ? escolhidos().filter((b) => ativaNo(b, m) && partesDaAba().some((p) => saldoDe(b, p, somarMes(m, -1)) && saldoDe(b, p, m) === null)).length : 0;
   return { texto: (nomes.join() === "planilha" ? "Da planilha" : maiuscula(nomes.join(" e ") || "sem registro")) + (faltam ? `. ${faltam > 1 ? `Faltam ${faltam} bancos` : "Falta 1 banco"}` : ""), estimado: tipos.has("estimado"), faltam };
 }
 function mudanca(m) {
@@ -117,7 +122,7 @@ export function historico() {
   if (Date.now() - lido > 60000 && !pedindo && !gravando && passo === "ver" && !estado.semRede) buscar();
   if (!dados) return so(erro || "Abrindo.");
   if (!dados.meses.length && ["ver", "tabela"].includes(passo)) return enviar();
-  return { ver, meses, enviar, conferir, tabela, digitar }[passo]();
+  return { ver, meses, enviar, conferir, tabela, digitar, cadastradas }[passo]();
 }
 
 // ---------- planilha ----------
@@ -192,7 +197,7 @@ function escrever(b, p, texto) { (rascunhos[mes] ??= {})[chave(b, p)] = texto; }
 function bancosDoMes() {
   const a = anterior(), tem = (b, m) => m && DUAS.some((p) => guardado(b, p, m) !== null);
   const peso = (b) => (a ? somar(DUAS.map((p) => guardado(b, p, a))) ?? 0 : 0);
-  const lista = todosOsBancos().filter((b) => tem(b, mes) || tem(b, a)).sort((x, y) => peso(y) - peso(x) || x.localeCompare(y));
+  const lista = todosOsBancos().filter((b) => tem(b, mes) || (tem(b, a) && ativaNo(b, mes))).sort((x, y) => peso(y) - peso(x) || x.localeCompare(y));
   return [...lista, ...extras.filter((b) => !lista.includes(b))];
 }
 const mudancas = () => bancosDoMes().flatMap((b) => DUAS.map((p) => ({ banco: b, parte: p, saldo: valor(b, p) }))).filter((x) => x.saldo !== guardado(x.banco, x.parte, mes));
@@ -360,7 +365,7 @@ function ver() {
   return [
     faixa("Contas", maiuscula(porExtenso(m)), h("div", { class: "options" },
       !pequena.matches && h("button", { "data-foco": "meses", onclick: () => { banco = ""; ir("meses"); } }, "Mês a mês"),
-      h("button", { "data-foco": "nova-conta", onclick: () => janelaConta() }, "Incluir conta"))),
+      h("button", { "data-foco": "cadastradas", onclick: () => ir("cadastradas") }, "Contas cadastradas"))),
     h("div", { class: "cols lado historico" },
       h("section", {}, abas, grafico, p.tempo, !pequena.matches && resto),
       h("section", {}, contasDoMes(m), foraDoHistorico(), pequena.matches && resto)),
@@ -406,7 +411,7 @@ function colunas(m, lugares) {
 function contasDoMes(m) {
   const duas = parte === "tudo", lista = bancosDaAba().filter((b) => doBanco(b, m)).sort((a, b) => doBanco(b, m) - doBanco(a, m));
   // conta do app sem saldo em nenhuma das partes: fica à mão para editar
-  const semSaldo = contasAtivas().filter((c) => c.banco && !DUAS.some((p) => saldoDe(c.banco, p, m)));
+  const semSaldo = contasAtivas().filter((c) => c.banco && ativaNo(c.banco, m) && !DUAS.some((p) => saldoDe(c.banco, p, m)));
   const deHoje = m === dados.meses.filter((x) => x <= estado.hoje.slice(0, 7)).at(-1);
   const celulas = (valores, classe = "") => [duas && valores.map((v) => h("span", { class: "n pc" }, num(v))), h("span", { class: `n tot ${classe}` }, num(somar(valores)))];
   const uma = (b) => {
@@ -415,8 +420,8 @@ function contasDoMes(m) {
     return h("div", { class: `mc${duas ? "" : " um"}` },
       h("button", { class: "quem", "data-foco": `so-${encodeURIComponent(b)}`, "aria-label": apelido(b), "aria-pressed": String(banco === b), onclick: () => { banco = banco === b ? "" : b; redesenhar(); } }, h("b", {}, apelido(b)),
         h("small", {}, no && h("span", {}, no), duas && partesDaAba().filter((p) => saldoDe(b, p, m)).map((p) => h("span", { class: "cel" }, `${PARTES[p]} ${num(saldoDe(b, p, m))}`)),
-          duas && !no && h("span", { class: "pc" }, partesDaAba().filter((p) => saldoDe(b, p, m)).map((p) => PARTES[p]).join(" e ")), agora && h("span", {}, `Agora: ${brl(c.saldo)}`))),
-      celulas(valores), h("button", { class: "link", "data-foco": `editar-${encodeURIComponent(b)}`, "aria-label": `Editar: ${apelido(b)}`, onclick: () => (c ? janelaConta(c) : janelaBanco(b)) }, "Editar"));
+          duas && !no && h("span", { class: "pc" }, partesDaAba().filter((p) => saldoDe(b, p, m)).map((p) => PARTES[p]).join(" e ")), agora && h("span", {}, `Agora: ${brl(c.saldo)}`), !ativaNo(b, m) && h("span", {}, "Inativa"))),
+      celulas(valores), h("button", { class: "link", "data-foco": `editar-${encodeURIComponent(b)}`, "aria-label": `Editar: ${apelido(b)}`, onclick: () => (c ? janelaConta(c) : janelaFicha(itemDe(b), acoesDaFicha())) }, "Editar"));
   };
   return [
     h("header", {}, h("h3", {}, `Contas em ${porExtenso(m)}`)),
@@ -428,18 +433,28 @@ function contasDoMes(m) {
   ];
 }
 
-/** Banco que só existe no histórico, como uma corretora com investimentos: tem nome, agência e número, mas não vira conta. */
-function janelaBanco(b) {
-  const d = dados.bancos[b] ?? { nome: b, agencia: "", numero: "" }, curto = { autocomplete: "off", maxlength: 20 };
-  const nome = h("input", { autocomplete: "off", maxlength: 60, value: d.nome }), agencia = h("input", { ...curto, placeholder: "Ex.: 0001", value: d.agencia }), numero = h("input", { ...curto, placeholder: "Ex.: 12345-6", value: d.numero });
-  janela({ titulo: "Editar conta", campos: [campo("Nome", nome), h("div", { class: "par" }, campo("Agência (opcional)", agencia), campo("Número da conta (opcional)", numero)),
-    h("p", { class: "nota apoio" }, `${d.nome === b ? "" : `No histórico, o nome é ${b}. `}Os saldos não mudam. Para corrigir um valor, escolha o mês e toque em Corrigir este mês.`)],
-    async salvar() {
-      if (!nome.value.trim()) { nome.focus(); throw new Error("Dê um nome para a conta."); }
-      receber(await api("PUT", "historico/banco", { banco: b, nome: nome.value, agencia: agencia.value, numero: numero.value }));
-      redesenhar();
-      avisar(`${nome.value.trim()}: mudança salva`);
-    } });
+// ---------- contas cadastradas ----------
+
+const daConta = (c, x) => ({ ...c, conta: c, semBanco: c.tipo === "carteira", ...x });
+function itemDe(b) {
+  const com = dados.meses.filter((m) => DUAS.some((p) => saldoDe(b, p, m))), c = contaDe(b), m = dados.meses.at(-1);
+  const x = { banco: b, inicio: `${com[0] ?? dados.meses[0]}-01`, ultimo: com.at(-1), mesesSemSaldo: dados.meses.length - 1 - dados.meses.indexOf(com.at(-1)),
+    saldo: somar(DUAS.map((p) => saldoDe(b, p, m))), tipos: DUAS.filter((p) => dados.meses.some((n) => saldoDe(b, p, n))).map((p) => PARTES[p]).join(" e ") || "Sem saldo" };
+  if (c && c.data_inicial < x.inicio) x.inicio = c.data_inicial;
+  return c ? daConta(c, x) : { ...fichaDe(b), ...x };
+}
+function todasAsContas() {
+  const tipo = Object.fromEntries(TIPOS_DE_CONTA);
+  return [...todosOsBancos().map(itemDe), ...contasAtivas().filter((c) => !c.banco).map((c) => daConta(c, { banco: null, inicio: c.data_inicial, tipos: tipo[c.tipo] }))];
+}
+function acoesDaFicha(itens = todasAsContas()) {
+  const titulares = [...new Set(itens.map(quemE).filter(Boolean))].sort((a, b) => a.localeCompare(b)), marcas = marcasDe(titulares, dados.marcas);
+  return { titulares, marcas, sugeridas: Object.fromEntries(titulares.filter((t) => !dados.marcas[t]).map((t) => [t, marcas[t]])),
+    voltar: () => ir("ver"), incluir: () => janelaConta(), maisDaConta: (c) => janelaConta(c), receber };
+}
+function cadastradas() {
+  const itens = todasAsContas();
+  return cadastro(itens, dados.meses.at(-1), acoesDaFicha(itens));
 }
 
 // ---------- mês a mês, em linhas ----------

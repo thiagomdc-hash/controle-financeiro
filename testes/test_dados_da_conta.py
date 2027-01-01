@@ -55,7 +55,7 @@ def test_banco_sem_conta_tem_nome_agencia_e_numero_sem_mexer_no_dinheiro(con, an
     corretora(con, bia)
     antes = regras.resumo(con, ana, "2027-03")
     historico.editar_banco(con, ana, "corretora sol", dict(nome=" Sol  da casa ", agencia="0001", numero="12-3"))
-    assert historico.ver(con, ana)["bancos"] == {"Corretora Sol": dict(nome="Sol da casa", agencia="0001", numero="12-3")}
+    assert {b: dados(d) for b, d in historico.ver(con, ana)["bancos"].items()} == {"Corretora Sol": ("Sol da casa", "0001", "12-3")}
     assert historico.ver(con, bia)["bancos"] == {}
     assert regras.resumo(con, ana, "2027-03") == antes and regras.listar_contas(con, ana) == []
     historico.importar(con, ana, {("CORRETORA SOL", "investimento", "2027-03"): 9500})  # planilha nova não apaga

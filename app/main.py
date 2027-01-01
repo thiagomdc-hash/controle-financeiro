@@ -114,11 +114,32 @@ class BancosDoHistorico(BaseModel):
     bancos: list[BancoDoHistorico] = Field(min_length=1, max_length=200)
 
 
+class Marca(BaseModel):
+    cor: str = Field(max_length=20)
+    letras: str = Field(max_length=10)
+
+
 class DadosDoBanco(BaseModel):
     banco: str = Field(min_length=1, max_length=historico.NOME_MAXIMO)
     nome: str = Field(max_length=200)
     agencia: str = Field(max_length=60)
     numero: str = Field(max_length=60)
+    titular: str | None = Field(None, max_length=200)
+    mudancas: list[str] | None = Field(None, max_length=100)
+    marcas: dict[str, Marca] | None = Field(None, max_length=50)
+
+
+class Ficha(BaseModel):
+    nome: str = Field(max_length=200)
+    titular: str = Field(max_length=200)
+    agencia: str = Field(max_length=60)
+    numero: str = Field(max_length=60)
+    mudancas: list[str] = Field(max_length=100)
+    marcas: dict[str, Marca] | None = Field(None, max_length=50)
+
+
+class SoBanco(BaseModel):
+    banco: str = Field(min_length=1, max_length=historico.NOME_MAXIMO)
 
 
 class SaldosDoMes(BaseModel):
@@ -356,6 +377,10 @@ def criar_app(config: Config) -> FastAPI:
     def editar_conta(con: Con, u: Usuario, id: Id, d: DadosConta):
         return regras.editar_conta(con, u["id"], id, d.model_dump())
 
+    @app.put("/api/contas/{id}/ficha")
+    def editar_ficha(con: Con, u: Usuario, id: Id, d: Ficha):
+        return historico.editar_ficha(con, u["id"], id, d.model_dump())
+
     @app.post("/api/contas/{id}/ajuste")
     def ajuste(con: Con, u: Usuario, id: Id, d: Ajuste):
         return regras.ajustar_saldo(con, u["id"], id, d.saldo_real, d.pedido)
@@ -423,6 +448,11 @@ def criar_app(config: Config) -> FastAPI:
     @app.put("/api/historico/banco")
     def editar_banco_do_historico(con: Con, u: Usuario, d: DadosDoBanco):
         historico.editar_banco(con, u["id"], d.banco, d.model_dump())
+        return historico.ver(con, u["id"])
+
+    @app.post("/api/historico/continua")
+    def banco_continua_ativo(con: Con, u: Usuario, d: SoBanco):
+        historico.continua_ativa(con, u["id"], d.banco)
         return historico.ver(con, u["id"])
 
     @app.get("/api/historico/contas")

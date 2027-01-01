@@ -686,3 +686,20 @@ def test_versao_aparece_em_ajustes(pagina):
     pagina.goto("/#ajustes")
     expect(pagina.locator(".versao")).to_have_text(re.compile(r"^Versão [0-9a-f]{7}, de \d\d/\d\d/\d{4} às \d\d:\d\d$"))
     foto(pagina, "versao-ajustes-390")
+
+
+def test_icones_ganham_cor_so_na_tela_aberta(pagina):
+    p = pagina
+    cores = lambda: p.locator(".top svg").evaluate_all("""ss => ss.map(s => [...s.querySelectorAll('*')].some(e => !['none', ''].includes(getComputedStyle(e).fill)))""")
+    menu = ["hoje", "lancamentos", "contas", "planos", "relatorios", "indicadores"]
+    for largura in (390, 1280):
+        p.set_viewport_size(dict(width=largura, height=844))
+        for n, tela in enumerate(menu + ["ajustes"]):
+            p.goto(f"/#{tela}")
+            expect(p.locator(".top [aria-current=page]")).to_have_attribute("href", f"#{tela}")
+            n = 8 if tela == "ajustes" else n  # a ordem é: menu, atualizar, olho e ajustes
+            assert cores() == [k == n for k in range(9)], tela
+            foto(p, f"icone-{tela}-{largura}")
+    p.get_by_role("button", name="Esconder os valores").click()
+    assert cores() == [k in (7, 8) for k in range(9)]
+    foto(p, "icone-olho-1280")

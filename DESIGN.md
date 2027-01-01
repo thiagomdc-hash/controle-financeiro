@@ -45,6 +45,29 @@ O tema é só claro. Não há modo escuro.
 | `--now` | `#edc662` | hoje, agora, tela aberta. Preenchido, leva contorno preto de 1 a 1,5 px |
 | `--now-soft` | `#f7e6b5` | seleção, hover de ação redonda |
 
+### Símbolo
+
+| Token | Valor | Uso |
+|---|---|---|
+| `--bege` | `#e7d3b3` | primeira barra do símbolo |
+| `--dourado` | `#d8b985` | segunda barra do símbolo |
+| `--verde` | `#a4ab8d` | terceira barra do símbolo |
+
+Só nos ícones do cabeçalho e do menu. Todos ficam em traço, e só o da tela aberta ganha essas cores. O olho ganha o dourado quando os valores estão escondidos.
+
+### Marcador do titular
+
+Um círculo com a cor e até 2 letras que a pessoa escolhe. Mostra de quem é a conta, nunca situação nem valor. O nome aparece sempre escrito ao lado. Sem titular, o círculo fica vazio, com contorno tracejado.
+
+| Token | Valor |
+|---|---|
+| `--azul` | `#afc3d6` |
+| `--terra` | `#e0b09c` |
+| `--lilas` | `#cbb8d6` |
+| `--agua` | `#9dc6be` |
+
+Usa também `--dourado`, `--verde`, `--bege` e `--rule`. O texto é sempre `--ink`. Tamanhos: 20 px no filtro, 30 px na lista e 44 px na janela.
+
 ### Situação
 
 Use sempre as mesmas cores para as mesmas ideias, em barra, ponto ou bloco.
@@ -127,7 +150,7 @@ Fonte única: **Hanken Grotesk**, variável, licença OFL. Sirva os arquivos do 
 | Principal | fundo `--ink`, texto branco, 44 px de altura, 16 px nas laterais. Um por tela |
 | Secundário | só texto, sem fundo nem borda. Sublinha no hover |
 | Destrutivo | só texto, `#7d2216`, à esquerda da janela. Pede um segundo clique ou oferece "Desfazer" |
-| Ícone | área de 44 px, ícone de 24 px |
+| Ícone | área de 44 px, ícone de 24 px. No cabeçalho e no menu, traço de 1,3 px |
 | Ação redonda | círculo de 56 px, branco, contorno preto de 1,5 px, texto embaixo. Só para a ação central do app |
 
 - Desativado: 50% de opacidade ou contorno `#c4c2b7`.

@@ -50,3 +50,12 @@ Programado em 01/01/2027, para a pessoa testar antes de publicar.
 - Banco do histórico que não é conta do app, como uma corretora, também tem nome, agência e número. Isso não cria conta nem muda soma. Se depois ele virar conta, os dados vão junto.
 - Hoje também mostra o patrimônio da última abertura, com conta corrente e investimentos.
 - Cada conta pode ter outro nome, sem perder a ligação com o banco do histórico, e agência e número, opcionais. Os dois somem quando a pessoa esconde os valores.
+
+## Contas cadastradas (01/01/2027)
+- A lista junta os bancos do histórico e as contas do app que não estão nele, como a carteira.
+- Cada conta tem nome, titular, agência, número e situação. Em "Banco | Pessoa", a pessoa é a sugestão de titular.
+- Dois nomes iguais são recusados, mesmo com titulares diferentes: o app usa o nome para escolher a conta.
+- A conta começa ativa. Cada data troca a situação: parou, voltou, parou de novo. As datas vêm em ordem, depois do começo da conta e até hoje.
+- Marcar como inativa não muda nenhum valor nem apaga o passado. O app só deixa de pedir o saldo nos meses em que ela já estava inativa no dia 1º.
+- Sem saldo há 3 meses ou mais, o app pergunta se a conta parou. "Continua ativa" encerra a pergunta até ela ter saldo de novo e parar outra vez.
+- Cada titular tem um marcador, com uma das 8 cores e até 2 letras. Ele é da pessoa: mudar numa conta muda em todas as dela. Sem escolha, o app sugere as iniciais e a primeira cor livre.
