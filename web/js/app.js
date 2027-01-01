@@ -2,13 +2,14 @@
 import { aoMudar, carregar, estado, meusPendentes, sincronizar } from "./estado.js";
 import { devolverFoco, janelaLancamento } from "./janelas.js";
 import { investimentos } from "./investimentos.js";
+import { historico } from "./historico.js";
 import { indicadores } from "./indicadores.js";
 import * as telas from "./telas.js";
 import { $, avisar, diasNoMes, esconderValores, h, hojeAqui, icone, nomeDoMes, plural, valoresEscondidos, versao } from "./util.js";
 
 const MENU = [["hoje", "Hoje"], ["lancamentos", "Lançamentos"], ["contas", "Contas"], ["planos", "Planos"], ["relatorios", "Relatórios"], ["indicadores", "Indicadores"]];
-const TITULOS = Object.fromEntries([...MENU, ["ajustes", "Ajustes"], ["investimentos", "Investimentos"]]);
-const TELAS = { ...telas, indicadores, investimentos };
+const TITULOS = Object.fromEntries([...MENU, ["ajustes", "Ajustes"], ["investimentos", "Investimentos"], ["historico", "Contas"]]);
+const TELAS = { ...telas, historico, indicadores, investimentos };
 const NOME = document.title;
 const atual = () => (location.hash.slice(1) in TITULOS ? location.hash.slice(1) : "hoje");
 
@@ -41,12 +42,12 @@ function cabecalho(qual) {
   return h("header", { class: "top" },
     h("img", { class: "marca", src: "/icones/marca.svg", alt: "", width: 40, height: 40 }),
     h("h1", { tabindex: "-1" }, TITULOS[qual]),
-    h("nav", { class: "nav", "aria-label": "Telas" }, MENU.map(([id, nome]) => h("a", { href: `#${id}`, "data-foco": `menu-${id}`, "aria-current": qual === id && "page" }, icone(id), nome))),
+    h("nav", { class: "nav", "aria-label": "Telas" }, MENU.map(([id, nome]) => h("a", { href: `#${id}`, "data-foco": `menu-${id}`, "aria-current": (qual === id || (qual === "historico" && id === "contas")) && "page" }, icone(id), nome))),
     h("button", { class: "icon", "data-foco": "atualizar", "aria-label": "Atualizar a página", "aria-busy": String(atualizando), disabled: atualizando, onclick: atualizar }, icone("atualizar")),
     h("button", { class: "icon", "data-foco": "olho", "aria-label": "Esconder os valores", "aria-pressed": String(valoresEscondidos()),
       onclick: () => { esconderValores(!valoresEscondidos()); desenhar(); } }, icone(valoresEscondidos() ? "olhoFechado" : "olho")),
     h("a", { class: "icon", href: "#ajustes", "data-foco": "ajustes", "aria-label": "Ajustes", "aria-current": ["ajustes", "investimentos"].includes(qual) && "page" }, icone("ajustes")),
-    qual !== "investimentos" && h("button", { class: "btn primary", "data-foco": "novo", "aria-label": "Incluir lançamento", onclick: () => janelaLancamento() },
+    !["investimentos", "historico"].includes(qual) && h("button", { class: "btn primary", "data-foco": "novo", "aria-label": "Incluir lançamento", onclick: () => janelaLancamento() },
       h("span", { class: "texto" }, "+ Lançamento"), h("span", { class: "plus" }, "+")));
 }
 

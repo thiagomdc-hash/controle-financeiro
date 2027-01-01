@@ -3,7 +3,7 @@ import csv
 import io
 import zipfile
 
-from . import investimentos, regras
+from . import historico, investimentos, regras
 from .datas import br
 from .dinheiro import numero
 
@@ -29,6 +29,7 @@ def gerar_zip(con, usuario: int) -> bytes:
         categorias = regras.listar_categorias(con, usuario)
         lancamentos = con.execute(regras._CONSULTA + "AND l.excluido_em IS NULL ORDER BY l.data, l.id", (usuario,)).fetchall()
         conectados = investimentos.gravados(con, usuario)
+        mensais = historico.listar(con, usuario)
     finally:
         con.execute("COMMIT")
     sim = lambda v: "sim" if v else "não"
@@ -42,6 +43,8 @@ def gerar_zip(con, usuario: int) -> bytes:
         "investimentos.csv": _csv(["Instituição", "Tipo", "Nome", "Valor bruto", "Vencimento", "Atualizado em", "Origem"], (
             [t(g["instituicao"]), g["nome"], t(i["nome"]), "" if i["valor"] is None else numero(i["valor"]), i["vencimento"] and br(i["vencimento"]), br(g["quando"][:10]), g["servico"].capitalize()]
             for g in conectados for i in g["itens"])),
+        "saldos-mensais.csv": _csv(["Mês", "Banco", "Parte", "Saldo", "Origem"], (
+            [f"{s['mes'][5:]}/{s['mes'][:4]}", t(s["banco"]), historico.PARTES[s["parte"]], numero(s["saldo"]), s["origem"]] for s in mensais)),
     }
     saida = io.BytesIO()
     with zipfile.ZipFile(saida, "w", zipfile.ZIP_DEFLATED) as z:

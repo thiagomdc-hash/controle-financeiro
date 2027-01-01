@@ -312,3 +312,86 @@ dialog .apoio + .linhas { margin-top: 12px; }
 .hero.medio { padding: 2px 0 12px; font-size: 30px; line-height: 34px; font-weight: 300; letter-spacing: -.02em; }
 .hero.medio small { font-size: 18px; }
 .respostas { display: flex; gap: 18px; }
+
+/* histórico de saldos */
+.cols.lado { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); }
+.corrente { background: var(--ink); }
+.investimento { background: var(--track); }
+.acoes { display: flex; flex-wrap: wrap; align-items: center; gap: 0 24px; margin-top: 14px; }
+.embaixo { align-items: flex-end; }
+.historico .btn:not(.primary) { padding: 0; }
+.historico .acoes .btn.primary { margin-top: 0; }
+.largo.historico { max-width: 720px; }
+.historico > section > .btn.primary, .historico > .btn.primary { width: 100%; }
+#planilha { position: absolute; width: 1px; height: 1px; opacity: 0; }
+#planilha:focus-visible + .btn { outline: 2px solid var(--ink); outline-offset: 2px; }
+.linha-aviso { display: block; overflow-wrap: anywhere; }
+.anos { display: flex; flex-wrap: wrap; gap: 0 16px; margin-top: 10px; }
+.anos button { min-width: 36px; min-height: 44px; font-size: 13px; color: var(--text-2); text-align: left; }
+.anos [aria-pressed=true] { color: var(--ink); font-weight: 600; text-decoration: underline; text-decoration-color: var(--now); text-decoration-thickness: 2px; text-underline-offset: 6px; }
+.qd { display: block; font-size: 11.5px; line-height: 16px; font-weight: 400; color: var(--text-2); }
+.par { display: grid; grid-template-columns: 1fr 1fr; gap: 0 24px; }
+.n { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.compras .btn { min-height: 44px; }
+/* celular: uma coluna por mês */
+.pes { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 5px; align-items: end; height: 152px; margin: 8px 0 14px; }
+.pes > * { display: flex; flex-direction: column; justify-content: flex-end; height: 100%; text-align: center; }
+.pes i { flex: none; opacity: .45; }
+.pes .corrente + .investimento { margin-top: 1px; }
+.pes [aria-pressed=true] i { opacity: 1; }
+.pes .vago i { background: none; border: 1px dashed var(--ink); }
+.pes small { flex: none; height: 24px; font-size: 11.5px; line-height: 24px; color: var(--text-2); }
+.pes [aria-pressed=true] small { color: var(--ink); font-weight: 600; box-shadow: inset 0 -2px 0 var(--now); }
+.divisao { margin: 14px 0 4px; padding: 12px 0; border-block: 1px solid var(--rule); }
+.divisao span { display: block; font-size: 12px; line-height: 18px; color: var(--text-2); }
+.divisao i { display: inline-block; width: 9px; height: 9px; margin-right: 6px; }
+.divisao b { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.cartao { padding: 12px 0; border-bottom: 1px solid var(--rule); font-size: 13px; line-height: 20px; }
+.cartao b { font-weight: 600; overflow-wrap: anywhere; }
+.cima { display: flex; justify-content: space-between; gap: 12px; }
+.fina { display: grid; grid-template-columns: 1fr auto; margin-top: 6px; font-size: 12px; line-height: 18px; color: var(--text-2); }
+.fina .n { color: var(--ink); }
+.trilho { grid-column: 1 / -1; display: block; height: 4px; margin-top: 3px; background: var(--band); }
+.trilho i { display: block; height: 100%; }
+/* computador: gráfico e colunas de valores */
+.area { padding: 0 10px; }
+.evolucao { position: relative; height: 150px; margin: 14px 0 4px; }
+.evolucao svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.evolucao button { position: absolute; top: 0; bottom: 0; width: 9%; transform: translateX(-50%); }
+.evolucao i { position: absolute; left: 50%; width: 7px; height: 7px; border-radius: 50%; background: var(--ink); transform: translate(-50%, -50%); }
+.evolucao i.vago { width: 9px; height: 9px; background: var(--panel); border: 1.5px solid var(--ink); }
+.evolucao [aria-pressed=true] i { width: 10px; height: 10px; background: var(--now); border: 1.5px solid var(--ink); }
+.eixo { position: relative; height: 16px; font-size: 11.5px; line-height: 16px; color: var(--text-2); }
+.eixo span { position: absolute; transform: translateX(-50%); }
+.eixo .sim { color: var(--ink); font-weight: 600; }
+.lc { display: grid; grid-template-columns: minmax(0, 1fr) repeat(3, minmax(84px, 112px)) 22px; gap: 0 10px; align-items: baseline; width: 100%; text-align: left; font-size: 13px; line-height: 18px; }
+.lc b { font-weight: 600; }
+.lc small { display: block; font-size: 12px; color: var(--text-2); }
+.lc > span:first-child { overflow-wrap: anywhere; }
+.titulos { padding-bottom: 8px; font-size: 11.5px; color: var(--text-2); }
+.fecho { min-height: 44px; padding: 10px 0; }
+.fecho .n:last-child { font-weight: 600; }
+.fecho::after { content: ""; align-self: start; width: 6px; height: 6px; margin: 4px 3px 0 auto; border: solid var(--text-3); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+.fecho[aria-expanded=true]::after { margin-top: 8px; transform: rotate(225deg); }
+.fecho:hover b { text-decoration: underline; text-underline-offset: 3px; }
+.abertos { margin-bottom: 8px; }
+.abertos .lc { padding: 8px 0; border-top: 1px solid var(--rule); color: var(--text-2); }
+.abertos .n { color: var(--ink); }
+.abertos .muda { font-weight: 600; }
+/* saldo do mês e tabela */
+.digitar { margin: 10px 0 0; padding: 0; list-style: none; }
+.digitar li { padding: 14px 0; border-bottom: 1px solid var(--rule); }
+.digitar b { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.digitar .field { margin-top: 6px; }
+.digitar input { font-variant-numeric: tabular-nums; }
+.digitar small { display: block; margin-top: 4px; font-size: 11.5px; line-height: 16px; color: var(--text-2); overflow-wrap: anywhere; }
+.historico [aria-invalid=true] { border-bottom-color: var(--error); }
+.curto { flex: 1; max-width: 300px; }
+.resultado { margin-top: 18px; }
+.rolavel { overflow-x: auto; }
+.rolavel table { width: 100%; border-collapse: collapse; font-size: 13px; line-height: 20px; }
+.rolavel :is(th, td) { padding: 9px 14px 9px 0; border-bottom: 1px solid var(--rule); text-align: left; white-space: nowrap; }
+.rolavel th { font-weight: 600; }
+.rolavel :is(th, td):nth-child(4) { text-align: right; font-variant-numeric: tabular-nums; }
+@media (max-width: 799px) { .cols.lado { grid-template-columns: minmax(0, 1fr); } }
+.options .link { font-size: 13px; }

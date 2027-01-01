@@ -173,7 +173,7 @@ export function contas() {
   link("Ajustar saldo", `ajuste${c.id}`, () => janelaAjuste(c), { "aria-label": `Ajustar saldo: ${c.nome}` }));
   const lista = (dia, texto) => { const l = ativas.filter((c) => c.dia_a_dia === dia); return l.length ? h("ul", { class: "linhas" }, l.map(uma)) : vazio(texto); };
   return [
-    faixa("Contas", plural(ativas.length, "conta", "contas"), h("div", { class: "options" }, link("Incluir conta", "nova-conta", () => janelaConta()))),
+    faixa("Contas", plural(ativas.length, "conta", "contas"), h("div", { class: "options" }, h("a", { class: "link", href: "#historico", "data-foco": "historico" }, "Histórico de saldos"), link("Incluir conta", "nova-conta", () => janelaConta()))),
     h("div", { class: "cols" },
       coluna("Dia a dia", null, lista(true, "Nenhuma conta do dia a dia. Inclua a do banco ou a carteira.")),
       coluna("Guardado", null, lista(false, "Nenhuma conta aqui. Poupança e investimentos ficam nesta coluna."), investimentosGravados(), perguntasDeContaRepetida()),

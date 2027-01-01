@@ -1,4 +1,4 @@
-# FinUp
+# FinUP
 
 App pessoal de finanças: contas, lançamentos e transferências, com saldo sempre calculado. Funciona no computador e no celular, e aceita lançamentos sem internet.
 
@@ -62,12 +62,15 @@ O app busca uma vez por dia, no Belvo e no Pluggy, o valor dos investimentos que
 2. No Portainer, coloque o resultado em `INVESTIMENTOS_CHAVE` e atualize a stack. Guarde uma cópia em lugar seguro, como o seu gerenciador de senhas. Se a chave mudar, cada pessoa só precisa conectar de novo.
 3. No app, abra **Ajustes > Abrir investimentos** e conecte um dos dois, ou ambos:
    - **Belvo:** entre no site deles. Antes, confira se `https://SEU-ENDERECO/entrar/belvo/cliente.json` abre **de fora da sua rede**. O Belvo lê esse endereço para reconhecer o app.
-   - **Pluggy:** em [passport.pluggy.ai](https://passport.pluggy.ai), conecte os bancos, abra **Acesso via API** e crie o acesso. Cole os códigos só na tela do FinUp. O código secreto vale 180 dias, e o app avisa perto do fim.
+   - **Pluggy:** em [passport.pluggy.ai](https://passport.pluggy.ai), conecte os bancos, abra **Acesso via API** e crie o acesso. Cole os códigos só na tela do FinUP. O código secreto vale 180 dias, e o app avisa perto do fim.
 
 Sem a chave, essa parte fica desligada e o resto funciona igual.
 
 ### Atualizar
 Na stack, use **Pull and redeploy**. Se a versão nova mudar o banco, o app faz uma cópia antes.
+
+## Trazer saldos antigos
+Em **Contas > Histórico de saldos**, envie uma planilha do Excel com as colunas Data, Banco, Conta corrente e Investimentos. O dia 1º vale como fechamento do mês anterior. Depois, é só digitar o saldo de cada mês. Regras em [docs/plano-historico.md](docs/plano-historico.md).
 
 ## Backup
 

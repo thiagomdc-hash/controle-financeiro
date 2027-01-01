@@ -6,7 +6,7 @@ from pathlib import Path
 
 import uvicorn
 
-from app import banco, datas, login, regras
+from app import banco, datas, historico, login, regras
 from app.config import Config
 from app.main import criar_app
 
@@ -32,6 +32,17 @@ def preencher(config: Config) -> None:
     ):
         regras.criar_lancamento(con, u, dict(tipo=tipo, valor=valor, data=(hoje + timedelta(days=dias)).isoformat(), descricao=texto, conta_id=onde,
                                              destino_id=destino, categoria_id=cat.get(categoria), pedido=None, previsto=False))
+    # 30 meses de histórico, com um mês faltando para mostrar a estimativa
+    meses = [f"{n // 12}-{n % 12 + 1:02}" for n in range(hoje.year * 12 + hoje.month - 31, hoje.year * 12 + hoje.month - 1)]
+    saldos = {}
+    for i, mes in enumerate(meses):
+        if i != 20:
+            saldos["Banco Azul", "corrente", mes] = 250000 + (i * 37 % 11) * 21000
+            saldos["Banco Azul", "investimento", mes] = 1800000 + i * 65000
+            saldos["Banco Verde", "investimento", mes] = 900000 + i * 31000 - (i % 5) * 42000
+            if i > 9:
+                saldos["Banco Lilás", "corrente", mes] = 80000 + (i * 13 % 7) * 9000
+    historico.importar(con, u, saldos)
     con.close()
 
 

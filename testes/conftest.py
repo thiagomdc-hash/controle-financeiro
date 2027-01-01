@@ -38,3 +38,13 @@ def ana(con):
 @pytest.fixture
 def bia(con):
     return novo_usuario(con, "bia@exemplo.com")
+
+
+@pytest.fixture(scope="session")
+def chrome():
+    """Um só para todos os testes de tela."""
+    from playwright.sync_api import sync_playwright
+    with sync_playwright() as p:
+        b = p.chromium.launch(channel="chrome")
+        yield b
+        b.close()

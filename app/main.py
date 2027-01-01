@@ -16,7 +16,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, StrictBool, StrictInt
 
-from . import backup, belvo, conexao, datas, exportar, indicadores, investimentos, investimentos_simulados, login, pluggy, regras
+from . import backup, belvo, conexao, datas, exportar, historico, indicadores, investimentos, investimentos_simulados, login, pluggy, regras
 from .banco import conectar, migrar
 from .config import Config
 
@@ -94,6 +94,16 @@ class JaConectada(BaseModel):
 
 class Investimentos(BaseModel):
     ids: list[Id] = Field(min_length=1, max_length=200)
+
+
+class SaldoDoMes(BaseModel):
+    banco: str = Field(min_length=1, max_length=historico.NOME_MAXIMO)
+    parte: Literal["corrente", "investimento"]
+    saldo: Annotated[StrictInt, Field(gt=-historico.VALOR_MAXIMO, lt=historico.VALOR_MAXIMO)] | None
+
+
+class SaldosDoMes(BaseModel):
+    saldos: list[SaldoDoMes] = Field(min_length=1, max_length=400)
 
 
 class NovaCategoria(DadosCategoria):
@@ -362,6 +372,39 @@ def criar_app(config: Config) -> FastAPI:
     @app.get("/api/indicadores")
     def ver_indicadores(u: Usuario):
         return indicadores.ler(config.pasta)
+
+    async def receber_planilha(request: Request) -> bytes:
+        conteudo = bytearray()
+        async for parte in request.stream():
+            conteudo += parte
+            if len(conteudo) > historico.ARQUIVO_MAXIMO:
+                raise regras.Recusa("O arquivo é grande demais. O limite é 5 MB.", 413)
+        return bytes(conteudo)
+
+    Planilha = Annotated[bytes, Depends(receber_planilha)]
+
+    @app.get("/api/historico")
+    def ver_historico(con: Con, u: Usuario):
+        return historico.ver(con, u["id"])
+
+    @app.post("/api/historico/conferir")
+    def conferir_planilha(u: Usuario, conteudo: Planilha, previdencia: bool = True):
+        return historico.ler_planilha(conteudo, previdencia)[1]
+
+    @app.post("/api/historico/importar")
+    def importar_planilha(con: Con, u: Usuario, conteudo: Planilha, previdencia: bool = True):
+        historico.importar(con, u["id"], historico.ler_planilha(conteudo, previdencia)[0])
+        return historico.ver(con, u["id"])
+
+    @app.put("/api/historico/{mes}")
+    def gravar_saldos_do_mes(con: Con, u: Usuario, mes: str, d: SaldosDoMes):
+        historico.gravar_mes(con, u["id"], mes, [(s.banco, s.parte, s.saldo) for s in d.saldos])
+        return historico.ver(con, u["id"])
+
+    @app.delete("/api/historico")
+    def apagar_historico(con: Con, u: Usuario):
+        historico.apagar(con, u["id"])
+        return historico.ver(con, u["id"])
 
     @app.get("/api/investimentos")
     def ver_investimentos(con: Con, u: Usuario):

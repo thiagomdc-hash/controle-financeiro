@@ -1,10 +1,11 @@
-# FinUp: combinados
+# FinUP: combinados
 
 App pessoal de finanças. Leia antes de mexer:
 - `PROMPT-INICIAL.md`: o pedido original, com as regras do dinheiro e as fases.
 - `docs/plano-fase-1.md`: as regras ajustadas e aprovadas. **Onde divergir do pedido original, vale este.**
 - `docs/plano-indicadores.md`: regras e fontes da aba Indicadores.
 - `docs/plano-investimentos.md`: regras e segurança dos investimentos pelo Belvo e pelo Pluggy.
+- `docs/plano-historico.md`: regras do histórico de saldos mensais.
 - `DESIGN.md`: o visual. Nada de cor, tamanho ou sombra fora dele.
 - `README.md`: como rodar, testar, publicar e restaurar.
 
@@ -28,14 +29,14 @@ node --test testes/fila.test.mjs
 ```
 
 ## Decisões que não estão no código
-- Nome do app: **FinUp**, decidido em 30/12/2026. A variável `APP_NOME` troca o nome sem mexer no código.
+- Nome do app: **FinUP**, com o P maiúsculo, decidido em 31/12/2026. A variável `APP_NOME` troca o nome sem mexer no código.
 - Servidor com Portainer, domínio e Caddy já existentes.
 - Sem botão para baixar o banco inteiro: ele tem os dados de todas as pessoas. Cada uma baixa só o próprio CSV.
 
 ## Situação (atualize ao avançar)
 Em 31/12/2026:
 - **Fase 1:** programada. Testes e montagem no Docker passam no GitHub. Aprovação final pendente.
-- **Publicação:** no ar em https://finup.duckdns.org. No Portainer, a stack é `financas`, na rede `ponto_default`. O Caddy é o do Órbita: o trecho do FinUp fica em `docker-compose.portainer.yml`, no projeto `mdc`.
+- **Publicação:** no ar em https://finup.duckdns.org. No Portainer, a stack é `financas`, na rede `ponto_default`. O Caddy é o do Órbita: o trecho do FinUP fica em `docker-compose.portainer.yml`, no projeto `mdc`.
 - **Ainda não testado:** login real do Google e instalação num celular.
 - **Aba Indicadores:** programada, com testes. `INDICADORES=0` desliga a busca na internet, e os testes usam isso.
 - **Investimentos conectados (Belvo e Pluggy):** programados, com testes. Os dois reais foram lidos em 31/12/2026, no computador da pessoa. O Pluggy não disse o nome do banco, e o app reconheceu a repetição pelos investimentos. Falta conferir os totais com os bancos e testar no app publicado, com `INVESTIMENTOS_CHAVE`.
@@ -43,5 +44,7 @@ Em 31/12/2026:
 - **Posição antiga no Belvo:** o app só relia a cópia do Belvo. Agora pede a posição nova ao banco, uma vez por dia. Programado, com testes e dados fictícios. Falta publicar e conferir o BTG.
 - **Moedas sem carregar:** a AwesomeAPI não respondeu ao servidor. Dólar, euro e bitcoin ganharam o Yahoo como reserva, e a tela avisa o que faltar. Falta publicar.
 - **Ícone de atualizar** (topo de todas as telas): traz os dados e a versão nova do app. No ar desde 31/12/2026.
+- **Histórico de saldos** (planilha antiga, saldo do mês, estimativa dos meses que faltam): programado em Contas, com testes e dados fictícios. Falta publicar. Depois, a pessoa envia a planilha real pelo app publicado.
+- **Nome FinUP:** trocado no código. Falta publicar e conferir se a stack tem `APP_NOME` preenchida.
 - **Versão do app:** aparece no fim de Ajustes e na tela de entrada. O código e a data saem dos arquivos, sem número para trocar à mão.
 - **Fase 2** (contas que se repetem, "Livre no mês" e Hoje completa): não começou. A prévia aprovada da tela Hoje é `previa/hoje.html`.

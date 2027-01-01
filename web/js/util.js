@@ -81,11 +81,12 @@ export const definirUsuario = (id) => { usuarioAtual = id; };
 
 export async function api(metodo, caminho, corpo) {
   let r;
+  const arquivo = corpo instanceof Blob; // planilha: vai como está, e com mais tempo para subir
   try {
     r = await fetch("/api/" + caminho, {
-      method: metodo, signal: AbortSignal.timeout(10000), cache: "no-store",
-      headers: { ...(corpo && { "Content-Type": "application/json" }), ...(usuarioAtual && { "X-Usuario": usuarioAtual }) },
-      body: corpo && JSON.stringify(corpo),
+      method: metodo, signal: AbortSignal.timeout(arquivo ? 60000 : 10000), cache: "no-store",
+      headers: { ...(corpo && { "Content-Type": arquivo ? "application/octet-stream" : "application/json" }), ...(usuarioAtual && { "X-Usuario": usuarioAtual }) },
+      body: arquivo ? corpo : corpo && JSON.stringify(corpo),
     });
     if ([502, 503, 504].includes(r.status)) throw new Error();
     if (r.ok) return await r.json();

@@ -19,14 +19,6 @@ pytestmark = pytest.mark.navegador
 FOTOS = os.environ.get("FOTOS")
 
 
-@pytest.fixture(scope="session")
-def chrome():
-    with sync_api.sync_playwright() as p:
-        b = p.chromium.launch(channel="chrome")
-        yield b
-        b.close()
-
-
 @pytest.fixture
 def servidor(tmp_path):
     with socket.socket() as s:
@@ -156,7 +148,7 @@ def test_telas_nos_dois_tamanhos(pagina):
     lancar(p, "9900", "Academia", data=p.evaluate("new Date(Date.now() + 3 * 864e5).toISOString().slice(0, 10)"))
     for largura, altura in ((390, 844), (820, 900), (1280, 800)):
         p.set_viewport_size(dict(width=largura, height=altura))
-        for tela in ("hoje", "lancamentos", "contas", "planos", "relatorios", "indicadores", "ajustes"):
+        for tela in ("hoje", "lancamentos", "contas", "historico", "planos", "relatorios", "indicadores", "ajustes"):
             p.goto(f"/#{tela}")
             p.wait_for_timeout(120)
             foto(p, f"{tela}-{largura}")
