@@ -41,10 +41,10 @@ Em 31/12/2026:
 - **Aba Indicadores:** programada, com testes. `INDICADORES=0` desliga a busca na internet, e os testes usam isso.
 - **Investimentos conectados (Belvo e Pluggy):** programados, com testes. Os dois reais foram lidos em 31/12/2026, no computador da pessoa. O Pluggy não disse o nome do banco, e o app reconheceu a repetição pelos investimentos. Falta conferir os totais com os bancos e testar no app publicado, com `INVESTIMENTOS_CHAVE`.
 - **Detalhe das ações e fundos imobiliários** (quantidade, cotação, compras e preço médio): programado, com testes e dados fictícios. No ar desde 31/12/2026. Falta ver se os bancos reais enviam as compras.
-- **Posição antiga no Belvo:** o app só relia a cópia do Belvo. Agora pede a posição nova ao banco, uma vez por dia. Programado, com testes e dados fictícios. Falta publicar e conferir o BTG.
-- **Moedas sem carregar:** a AwesomeAPI não respondeu ao servidor. Dólar, euro e bitcoin ganharam o Yahoo como reserva, e a tela avisa o que faltar. Falta publicar.
+- **Posição antiga no Belvo:** o app só relia a cópia do Belvo. Agora pede a posição nova ao banco, uma vez por dia. Programado, com testes e dados fictícios. No ar desde 31/12/2026. Falta conferir o BTG.
+- **Moedas sem carregar:** a AwesomeAPI não respondeu ao servidor. Dólar, euro e bitcoin ganharam o Yahoo como reserva, e a tela avisa o que faltar. No ar desde 31/12/2026.
 - **Ícone de atualizar** (topo de todas as telas): traz os dados e a versão nova do app. No ar desde 31/12/2026.
-- **Histórico de saldos** (planilha antiga, saldo do mês, estimativa dos meses que faltam): programado em Contas, com testes e dados fictícios. Falta publicar. Depois, a pessoa envia a planilha real pelo app publicado.
-- **Nome FinUP:** trocado no código. Falta publicar e conferir se a stack tem `APP_NOME` preenchida.
+- **Histórico de saldos** (planilha antiga, saldo do mês, estimativa dos meses que faltam): programado em Contas, com testes e dados fictícios. No ar desde 31/12/2026. Em 01/01/2027, o saldo passou de fechamento para **abertura do mês**, decisão da pessoa; falta publicar. Falta a pessoa enviar a planilha real pelo app.
+- **Nome FinUP:** trocado no código e no ar. Falta trocar `APP_NOME` na stack, que ainda diz FinUp e vale mais que o código.
 - **Versão do app:** aparece no fim de Ajustes e na tela de entrada. O código e a data saem dos arquivos, sem número para trocar à mão.
 - **Fase 2** (contas que se repetem, "Livre no mês" e Hoje completa): não começou. A prévia aprovada da tela Hoje é `previa/hoje.html`.

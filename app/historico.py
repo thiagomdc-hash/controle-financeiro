@@ -1,10 +1,10 @@
-"""Histórico de saldos: quanto havia em cada banco no fim de cada mês. Regras em docs/plano-historico.md."""
+"""Histórico de saldos: quanto havia em cada banco na abertura de cada mês. Regras em docs/plano-historico.md."""
 import io
 import math
 import re
 import zipfile
 from collections import Counter, defaultdict
-from datetime import datetime, timedelta
+from datetime import datetime
 from decimal import ROUND_HALF_UP, Decimal
 
 import openpyxl
@@ -76,11 +76,10 @@ def ler_planilha(conteudo: bytes, previdencia: bool) -> tuple[dict, dict]:
             avisos.append(f"Linha {n}: sem data ou sem nome de banco válido. Ficou de fora.")
             continue
         lidas += 1
-        fim = data - timedelta(days=1) if data.day == 1 else data  # o dia 1º é o fechamento do mês anterior
-        mes, banco = f"{fim:%Y-%m}", limpo(banco)
+        mes, banco = f"{data:%Y-%m}", limpo(banco)
         chave = normalizar(banco)
         if (chave, mes) in vistos:
-            avisos.append(f"Linha {n}: {banco} já apareceu em {fim:%m/%Y}. Ficou de fora.")
+            avisos.append(f"Linha {n}: {banco} já apareceu em {data:%m/%Y}. Ficou de fora.")
             continue
         vistos.add((chave, mes))
         jeitos[chave][banco] += 1
@@ -89,7 +88,7 @@ def ler_planilha(conteudo: bytes, previdencia: bool) -> tuple[dict, dict]:
             if v is None:
                 continue
             if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or abs(v) * 100 >= VALOR_MAXIMO:
-                avisos.append(f"Linha {n}: {banco}, {fim:%m/%Y}, tem “{str(v)[:40]}” em {coluna}. Não é um valor válido e ficou de fora.")
+                avisos.append(f"Linha {n}: {banco}, {data:%m/%Y}, tem “{str(v)[:40]}” em {coluna}. Não é um valor válido e ficou de fora.")
                 continue
             destino = "investimento" if previdencia and "prev" in chave else parte
             saldos[chave, destino, mes] = saldos.get((chave, destino, mes), 0) + _arredondar(Decimal(str(v)) * 100)

@@ -70,7 +70,7 @@ Sem a chave, essa parte fica desligada e o resto funciona igual.
 Na stack, use **Pull and redeploy**. Se a versão nova mudar o banco, o app faz uma cópia antes.
 
 ## Trazer saldos antigos
-Em **Contas > Histórico de saldos**, envie uma planilha do Excel com as colunas Data, Banco, Conta corrente e Investimentos. O dia 1º vale como fechamento do mês anterior. Depois, é só digitar o saldo de cada mês. Regras em [docs/plano-historico.md](docs/plano-historico.md).
+Em **Contas > Histórico de saldos**, envie uma planilha do Excel com as colunas Data, Banco, Conta corrente e Investimentos. O saldo de cada linha é o da abertura do mês, no dia 1º. Depois, é só digitar o saldo de cada mês. Regras em [docs/plano-historico.md](docs/plano-historico.md).
 
 ## Backup
 

@@ -396,7 +396,7 @@ def criar_app(config: Config) -> FastAPI:
         historico.importar(con, u["id"], historico.ler_planilha(conteudo, previdencia)[0])
         return historico.ver(con, u["id"])
 
-    @app.put("/api/historico/{mes}")
+    @app.put("/api/historico/abertura/{mes}")  # tela antiga, que falava em fim do mês, não grava aqui
     def gravar_saldos_do_mes(con: Con, u: Usuario, mes: str, d: SaldosDoMes):
         historico.gravar_mes(con, u["id"], mes, [(s.banco, s.parte, s.saldo) for s in d.saldos])
         return historico.ver(con, u["id"])

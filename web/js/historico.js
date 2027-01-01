@@ -1,4 +1,4 @@
-// Histórico de saldos: quanto havia em cada banco no fim de cada mês.
+// Histórico de saldos: quanto havia em cada banco na abertura de cada mês, no começo do dia 1º.
 import { carregar, estado } from "./estado.js";
 import { campo, janela } from "./janelas.js";
 import { faixa, vazio } from "./telas.js";
@@ -11,7 +11,7 @@ const MESES = Array.from({ length: 12 }, (_, i) => maiuscula(nomeDoMes(`2027-${S
 const LINHAS = 50; // por página da tabela
 
 let dados = null, dono = null, lido = 0, pedindo = false, erro = "";
-let passo = "ver", parte = "tudo", banco = "", ano = "", aberto = null, pagina = 0; // aberto: um mês, como "2027-01"
+let passo = "ver", parte = "tudo", banco = "", ano = "", aberto = null, pagina = 0; // ano: "12" são os últimos 12 meses; aberto: um mês, como "2027-01"
 let arquivo = null, resumo = null, previdencia = true, gravando = false;
 let mes = null, rascunhos = {}, extras = [], outro = "", errados = new Set();
 
@@ -42,6 +42,8 @@ async function buscar() {
 
 const mesAno = (m) => `${m.slice(5)}/${m.slice(0, 4)}`;
 const nomeCurto = (m) => MESES[+m.slice(5) - 1];
+/** Com o ano quando a lista passa de um ano para outro. */
+const tituloDe = (m) => nomeCurto(m) + (["12", "tudo"].includes(ano) ? ` de ${m.slice(0, 4)}` : "");
 const porExtenso = (m) => `${nomeDoMes(m)} de ${m.slice(0, 4)}`;
 const todosOsBancos = () => [...new Set(DUAS.flatMap((p) => Object.keys(dados.partes[p])))];
 const registro = (b, p, m) => {
@@ -119,10 +121,10 @@ function enviar() {
     faixa("Histórico de saldos", null, dados.meses.length > 0 && volta("Cancelar", "ver")),
     h("div", { class: "largo historico" },
       h("p", { class: "nota" }, "Traga os saldos antigos de uma planilha do Excel, com uma linha por banco em cada mês."),
-      h("p", { class: "apoio nota" }, "Colunas necessárias: Data, Banco, Conta corrente e Investimentos. O dia 1º vale como fechamento do mês anterior."),
+      h("p", { class: "apoio nota" }, "Colunas necessárias: Data, Banco, Conta corrente e Investimentos. O saldo de cada linha é o da abertura do mês, no dia 1º."),
       dados.meses.length > 0 && h("p", { class: "apoio nota" }, "A planilha nova troca o que veio da anterior. O que você digitou no app continua."),
       h("div", { class: "acoes" }, entrada, h("label", { class: "btn primary", for: "planilha" }, "Escolher planilha"),
-        !dados.meses.length && botao("Digitar sem planilha", "sem-planilha", () => abrirMes(somarMes(estado.hoje.slice(0, 7), -1)))),
+        !dados.meses.length && botao("Digitar sem planilha", "sem-planilha", () => abrirMes(estado.hoje.slice(0, 7)))),
       alerta()),
   ];
 }
@@ -214,8 +216,9 @@ function digitar() {
   return [
     faixa("Saldo do mês", novo ? "Mês novo" : null, volta("Voltar", "ver")),
     h("div", { class: "largo historico" },
-      h("label", { class: "field curto" }, "Fim do mês", h("select", { "data-foco": "mes", onchange: (e) => abrirMes(e.target.value) },
+      h("label", { class: "field curto" }, "Abertura do mês", h("select", { "data-foco": "mes", onchange: (e) => abrirMes(e.target.value) },
         mesesParaDigitar().map((m) => h("option", { value: m, selected: m === mes }, `${maiuscula(porExtenso(m))}${situacao(m)}`)))),
+      h("p", { class: "apoio" }, "É o saldo no começo do dia 1º, igual ao do fim do mês anterior."),
       bancosDoMes().length ? h("ul", { class: "digitar" }, bancosDoMes().map((b) => h("li", {}, h("b", {}, b), h("div", { class: "par" }, DUAS.map((p) => caixa(b, p))))))
         : h("p", { class: "apoio nota" }, "Adicione o primeiro banco para digitar o saldo dele."),
       h("div", { class: "acoes embaixo" }, h("div", { class: "curto" }, campo("Outro banco", nomeNovo)), botao("Adicionar", "adicionar", adicionar)),
@@ -238,11 +241,11 @@ async function gravarMes() {
   if (errados.size) { erro = "Confira os campos marcados. Escreva o valor como 1.234,56."; redesenhar(); focar(`saldo ${[...errados][0]}`); return; }
   const qual = mes;
   gravando = true; redesenhar();
-  const certo = await pedir(async () => receber(await api("PUT", `historico/${qual}`, { saldos: mudancas() })));
+  const certo = await pedir(async () => receber(await api("PUT", `historico/abertura/${qual}`, { saldos: mudancas() })));
   gravando = false;
   if (certo) {
     delete rascunhos[qual];
-    passo = "ver"; banco = ""; ano = qual.slice(0, 4); aberto = qual;
+    passo = "ver"; banco = ""; ano = dados.meses.slice(-12).includes(qual) ? "12" : qual.slice(0, 4); aberto = qual;
     avisar(`${maiuscula(porExtenso(qual))}: saldos gravados`);
   }
   redesenhar();
@@ -279,21 +282,21 @@ function janelaApagar() {
 function ver() {
   const ultimo = dados.meses.at(-1), anos = [...new Set(dados.meses.map((m) => m.slice(0, 4)))];
   if (banco && !bancosDaAba().includes(banco)) banco = "";
-  if (ano !== "tudo" && !anos.includes(ano)) ano = anos.at(-1);
-  const noPeriodo = dados.meses.filter((m) => ano === "tudo" || m.startsWith(ano)), com = noPeriodo.filter((m) => saldoDoMes(m) !== null);
+  if (ano !== "tudo" && !anos.includes(ano)) ano = "12";
+  const noPeriodo = ano === "12" ? dados.meses.slice(-12) : dados.meses.filter((m) => ano === "tudo" || m.startsWith(ano)), com = noPeriodo.filter((m) => saldoDoMes(m) !== null);
   const nomes = bancosDaAba().sort((a, b) => (doBanco(b, ultimo) ?? 0) - (doBanco(a, ultimo) ?? 0));
   const novo = somarMes(ultimo, 1);
   const abas = escolha("O que mostrar", Object.entries(ABAS), parte, "parte", (v) => { parte = v; });
   const filtro = campo("Banco", h("select", { "data-foco": "banco", onchange: (e) => { banco = e.target.value; redesenhar(); } }, h("option", { value: "" }, "Todos os bancos"), nomes.map((n) => h("option", { value: n, selected: n === banco }, n))));
-  const periodo = escolha("Período", [["tudo", "Tudo"], ...anos.map((a) => [a, a])], ano, "ano", (v) => { ano = v; aberto = null; });
+  const periodo = escolha("Período", [["12", "12 meses"], ["tudo", "Tudo"], ...anos.map((a) => [a, a])], ano, "ano", (v) => { ano = v; aberto = null; });
   const rodape = [principal(`Informar saldo de ${nomeDoMes(novo)}`, "informar", () => abrirMes(novo)),
     h("div", { class: "acoes" }, botao("Enviar outra planilha", "outra-planilha", () => ir("enviar")), botao("Apagar o histórico", "apagar", janelaApagar))];
   const topo = faixa("Histórico de saldos", null, h("div", { class: "options" }, h("button", { "data-foco": "tabela", onclick: () => { pagina = 0; ir("tabela"); } }, "Ver a tabela")));
   const semNada = h("p", { class: "apoio nota" }, "Sem saldo neste período.");
-  if (pequena.matches) return [topo, h("div", { class: "largo historico" }, abas, filtro, periodo, com.length ? [colunas(com, anos), numeros(com)] : semNada, rodape)];
+  if (pequena.matches) return [topo, h("div", { class: "largo historico" }, abas, filtro, periodo, com.length ? [colunas(noPeriodo, com, anos), numeros(com)] : semNada, rodape)];
   return [topo, h("div", { class: "cols lado historico" },
-    h("section", {}, abas, grande(saldoDoMes(ultimo) ?? 0), h("p", { class: "apoio" }, `No fim de ${porExtenso(ultimo)}`), filtro, periodo, com.length ? [evolucao(noPeriodo, com, anos), numeros(com)] : semNada, rodape),
-    h("section", {}, h("header", {}, h("h3", {}, `${ABAS[parte]} no fim do mês`)),
+    h("section", {}, abas, grande(saldoDoMes(ultimo) ?? 0), h("p", { class: "apoio" }, `Na abertura de ${porExtenso(ultimo)}`), filtro, periodo, com.length ? [evolucao(noPeriodo, com, anos), numeros(com)] : semNada, rodape),
+    h("section", {}, h("header", {}, h("h3", {}, `${ABAS[parte]} na abertura do mês`)),
       parte === "tudo" && h("div", { class: "lc titulos", "aria-hidden": "true" }, ["Em R$", "Conta corrente", "Investimentos", "Total"].map((t, i) => h("span", { class: i && "n" }, t))),
       h("ul", { class: "linhas" }, noPeriodo.toReversed().map(umMes)))),
   ];
@@ -301,27 +304,27 @@ function ver() {
 
 function numeros(com) {
   const v = com.map(saldoDoMes), maior = com[v.indexOf(Math.max(...v))], menor = com[v.indexOf(Math.min(...v))];
-  return h("dl", { class: "stats nota" }, linha("Média no fim do mês", brl(Math.round(v.reduce((a, b) => a + b, 0) / v.length))),
+  return h("dl", { class: "stats nota" }, linha("Média na abertura do mês", brl(Math.round(v.reduce((a, b) => a + b, 0) / v.length))),
     linha("Maior saldo", brl(saldoDoMes(maior)), porExtenso(maior)), linha("Menor saldo", brl(saldoDoMes(menor)), porExtenso(menor)));
 }
 
 // ---------- no celular: meses em colunas no alto, bancos embaixo ----------
 
-function colunas(com, anos) {
+function colunas(noPeriodo, com, anos) {
   const m = com.includes(aberto) ? aberto : com.at(-1), teto = Math.max(1, ...com.map(saldoDoMes)), total = (p, x) => somar(escolhidos().map((b) => saldoDe(b, p, x))) ?? 0;
-  // por ano, uma coluna por mês; em "Tudo", uma por ano, com o último mês dele
-  const lugares = ano === "tudo" ? anos.map((a) => [a.slice(2), a, com.filter((x) => x.startsWith(a)).at(-1)]) : MESES.map((n, i) => [n[0], n, com.find((x) => +x.slice(5) === i + 1)]);
+  // uma coluna por mês; em "Tudo", uma por ano, com o último mês dele
+  const lugares = ano === "tudo" ? anos.map((a) => [a.slice(2), a, com.filter((x) => x.startsWith(a)).at(-1)]) : ano === "12" ? noPeriodo.map((x) => [nomeCurto(x)[0], tituloDe(x), com.includes(x) && x]) : MESES.map((n, i) => [n[0], n, com.find((x) => +x.slice(5) === i + 1)]);
   const altura = (c) => ({ height: `${Math.max(0, c) / teto * 120}px` });
   const mudou = mudanca(m), lista = escolhidos().filter((b) => doBanco(b, m)).sort((a, b) => doBanco(b, m) - doBanco(a, m));
   const maior = Math.max(1, ...lista.flatMap((b) => partesDaAba().map((p) => saldoDe(b, p, m) ?? 0))), { texto } = origem(m);
   return [
-    h("div", { class: "pes", role: "group", "aria-label": `Saldo no fim de cada ${ano === "tudo" ? "ano" : "mês"}` }, lugares.map(([letra, nome, x]) => x
+    h("div", { class: "pes", role: "group", "aria-label": `Saldo na abertura de cada ${ano === "tudo" ? "ano" : "mês"}` }, lugares.map(([letra, nome, x]) => x
       ? h("button", { class: origem(x).estimado && "vago", "data-foco": `mes-${x}`, "aria-pressed": String(x === m), "aria-label": `${nome}: ${brl(saldoDoMes(x))}${origem(x).estimado ? ", estimado" : ""}`, onclick: () => { aberto = x; redesenhar(); } },
         partesDaAba().map((p) => total(p, x) > 0 && h("i", { class: p, vars: altura(total(p, x)) })), h("small", {}, letra))
       : h("span", {}, h("small", {}, letra)))),
     h("div", { class: "mes-aberto" },
-      h("p", { class: "apoio" }, `Fim de ${porExtenso(m)}${texto === "Da planilha" ? "" : `. ${texto}`}`), grande(saldoDoMes(m)),
-      mudou !== null && h("p", { class: "apoio" }, mudou ? `${mudou > 0 ? "▲" : "▼"} ${num(Math.abs(mudou))} no mês` : "Sem mudança no mês"),
+      h("p", { class: "apoio" }, `Abertura de ${porExtenso(m)}${texto === "Da planilha" ? "" : `. ${texto}`}`), grande(saldoDoMes(m)),
+      mudou !== null && h("p", { class: "apoio" }, mudou ? `${mudou > 0 ? "▲" : "▼"} ${num(Math.abs(mudou))} desde o mês anterior` : "Sem mudança desde o mês anterior"),
       parte === "tudo" && h("div", { class: "par divisao" }, DUAS.map((p) => h("div", {}, h("span", {}, h("i", { class: p }), PARTES[p]), h("b", {}, num(total(p, m)))))),
       (!banco || parte === "tudo") && lista.map((b) => h("div", { class: "cartao" }, h("div", { class: "cima" }, h("b", {}, b), h("b", { class: "n" }, num(doBanco(b, m)))),
         partesDaAba().filter((p) => saldoDe(b, p, m)).map((p) => h("div", { class: "fina" }, parte === "tudo" && [h("span", {}, PARTES[p]), h("span", { class: "n" }, num(saldoDe(b, p, m)))],
@@ -334,20 +337,20 @@ function colunas(com, anos) {
 
 function evolucao(noPeriodo, com, anos) {
   const v = com.map(saldoDoMes), alto = Math.max(...v, 1), baixo = Math.min(...v, 0), y = (c) => 8 + (alto - c) / (alto - baixo) * 134;
-  const lugar = (m) => (ano === "tudo" ? dados.meses.indexOf(m) / Math.max(dados.meses.length - 1, 1) : (+m.slice(5) - 1) / 11) * 100;
+  const lugar = (m) => (ano === "tudo" ? dados.meses.indexOf(m) / Math.max(dados.meses.length - 1, 1) : ano === "12" ? noPeriodo.indexOf(m) / Math.max(noPeriodo.length - 1, 1) : (+m.slice(5) - 1) / 11) * 100;
   const riscos = [[]];
   for (const m of noPeriodo) saldoDoMes(m) === null ? riscos.push([]) : riscos.at(-1).push(`${lugar(m)},${y(saldoDoMes(m))}`);
   const t = document.createElement("template");
   t.innerHTML = `<svg viewBox="0 0 100 150" preserveAspectRatio="none" aria-hidden="true">${riscos.filter((r) => r.length > 1).map((r) => `<polyline class="traco" points="${r.join(" ")}"/>`).join("")}</svg>`;
-  const eixo = ano === "tudo" ? anos.map((a) => [lugar(dados.meses.find((m) => m.startsWith(a))), a.slice(2)]) : MESES.map((n, i) => [i / 11 * 100, n[0], com.includes(aberto) && +aberto.slice(5) === i + 1]);
+  const eixo = ano === "tudo" ? anos.map((a) => [lugar(dados.meses.find((m) => m.startsWith(a))), a.slice(2)]) : ano === "12" ? noPeriodo.map((m) => [lugar(m), nomeCurto(m)[0], m === aberto]) : MESES.map((n, i) => [i / 11 * 100, n[0], com.includes(aberto) && +aberto.slice(5) === i + 1]);
   return h("div", { class: "area" },
-    h("div", { class: "evolucao", role: "group", "aria-label": "Saldo no fim de cada mês" }, t.content.firstChild, ano !== "tudo" && com.map((m) => h("button", { "data-foco": `mes-${m}`, vars: { left: `${lugar(m)}%` }, "aria-pressed": String(m === aberto),
-      "aria-label": `${nomeCurto(m)}: ${brl(saldoDoMes(m))}${origem(m).estimado ? ", estimado" : ""}`, onclick: () => { aberto = m; redesenhar(); } }, h("i", { class: origem(m).estimado && "vago", vars: { top: `${y(saldoDoMes(m))}px` } })))),
+    h("div", { class: "evolucao", role: "group", "aria-label": "Saldo na abertura de cada mês" }, t.content.firstChild, ano !== "tudo" && com.map((m) => h("button", { "data-foco": `mes-${m}`, vars: { left: `${lugar(m)}%` }, "aria-pressed": String(m === aberto),
+      "aria-label": `${tituloDe(m)}: ${brl(saldoDoMes(m))}${origem(m).estimado ? ", estimado" : ""}`, onclick: () => { aberto = m; redesenhar(); } }, h("i", { class: origem(m).estimado && "vago", vars: { top: `${y(saldoDoMes(m))}px` } })))),
     h("div", { class: "eixo", "aria-hidden": "true" }, eixo.map(([x, letra, sim]) => h("span", { class: sim && "sim", vars: { left: `${x}%` } }, letra))));
 }
 
 function umMes(m) {
-  const titulo = nomeCurto(m) + (ano === "tudo" ? ` de ${m.slice(0, 4)}` : ""), saldo = saldoDoMes(m);
+  const titulo = tituloDe(m), saldo = saldoDoMes(m);
   if (saldo === null) {
     return h("li", {}, h("div", { class: "linha" }, h("b", {}, titulo), h("small", {}, temRegistro(m) ? "Sem registro deste banco" : "Mês sem registro")),
       !temRegistro(m) && h("button", { class: "link", "data-foco": `preencher-${m}`, "aria-label": `Preencher ${porExtenso(m)}`, onclick: () => abrirMes(m) }, "Preencher"));
@@ -356,7 +359,7 @@ function umMes(m) {
   const lista = banco ? [] : bancosDaAba().filter((b) => doBanco(b, m)).sort((a, b) => doBanco(b, m) - doBanco(a, m)), mudou = mudanca(m), mais = (c) => (c > 0 && !valoresEscondidos() ? "+" : "") + num(c);
   if (parte !== "tudo") {
     return h("li", { class: "abre" }, h("button", { class: "linha", ...abre }, h("b", {}, titulo), h("span", { class: "valor" }, brl(saldo)), h("small", {}, origem(m).texto)),
-      m === aberto && h("div", { class: "compras" }, h("dl", { class: "stats" }, lista.map((b) => linha(b, brl(doBanco(b, m)))), mudou !== null && linha("Mudança no mês", mais(mudou))), acaoDoMes(m)));
+      m === aberto && h("div", { class: "compras" }, h("dl", { class: "stats" }, lista.map((b) => linha(b, brl(doBanco(b, m)))), mudou !== null && linha("Desde o mês anterior", mais(mudou))), acaoDoMes(m)));
   }
   const total = (x) => DUAS.map((p) => somar(escolhidos().map((b) => saldoDe(b, p, x))) ?? 0);
   const celulas = (c, escreve = num) => [...c, somar(c)].map((x) => h("span", { class: "n" }, x === null ? "" : escreve(x)));
@@ -364,5 +367,5 @@ function umMes(m) {
   return h("li", { class: "abre" },
     h("button", { class: "lc fecho", "aria-label": `${titulo}, ${origem(m).texto}. Conta corrente ${brl(t[0])}, investimentos ${brl(t[1])}, total ${brl(saldo)}`, ...abre }, h("span", {}, h("b", {}, titulo), h("small", {}, origem(m).texto)), celulas(t)),
     m === aberto && h("div", { class: "abertos" }, lista.map((b) => h("div", { class: "lc" }, h("span", {}, b), celulas(DUAS.map((p) => saldoDe(b, p, m) || null)))),
-      mudou !== null && h("div", { class: "lc muda" }, h("span", {}, "Mudança no mês"), celulas(t.map((c, i) => c - total(somarMes(m, -1))[i]), mais)), acaoDoMes(m)));
+      mudou !== null && h("div", { class: "lc muda" }, h("span", {}, "Desde o mês anterior"), celulas(t.map((c, i) => c - total(somarMes(m, -1))[i]), mais)), acaoDoMes(m)));
 }

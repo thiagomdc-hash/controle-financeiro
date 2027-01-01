@@ -33,7 +33,7 @@ def preencher(config: Config) -> None:
         regras.criar_lancamento(con, u, dict(tipo=tipo, valor=valor, data=(hoje + timedelta(days=dias)).isoformat(), descricao=texto, conta_id=onde,
                                              destino_id=destino, categoria_id=cat.get(categoria), pedido=None, previsto=False))
     # 30 meses de histórico, com um mês faltando para mostrar a estimativa
-    meses = [f"{n // 12}-{n % 12 + 1:02}" for n in range(hoje.year * 12 + hoje.month - 31, hoje.year * 12 + hoje.month - 1)]
+    meses = [f"{n // 12}-{n % 12 + 1:02}" for n in range(hoje.year * 12 + hoje.month - 30, hoje.year * 12 + hoje.month)]
     saldos = {}
     for i, mes in enumerate(meses):
         if i != 20:

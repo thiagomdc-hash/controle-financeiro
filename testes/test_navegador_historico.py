@@ -8,10 +8,10 @@ from testes.test_navegador import aviso, expect, foto, pagina, servidor  # noqa:
 
 pytestmark = pytest.mark.navegador
 EXCEL = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-# jan/2026 a jan/2027, sem maio (a linha do dia 1º de junho não existe)
-LINHAS = [l for n in range(13) if n != 4 for a, m in [(2026 + (n + 1) // 12, (n + 1) % 12 + 1)] for l in (
+# jan/2026 a jan/2027, sem maio
+LINHAS = [l for n in range(13) if n != 4 for a, m in [(2026 + n // 12, n % 12 + 1)] for l in (
     [dia(a, m), "Banco Azul", 1000 + 100 * n, 50000 + 1000 * n], [dia(a, m), "Banco Verde", 500, None], [dia(a, m), "SolPrev", 7000, None])]
-PLANILHA = planilha(*LINHAS, [dia(2027, 2, 1), "Banco Roxo", ";", None])
+PLANILHA = planilha(*LINHAS, [dia(2027, 1, 1), "Banco Roxo", ";", None])
 
 
 def enviar(p, conteudo=PLANILHA):
@@ -36,7 +36,7 @@ def test_enviar_conferir_e_gravar(pagina):
     p = pagina
     p.goto("/#contas")
     p.get_by_role("link", name="Histórico de saldos").click()
-    expect(p.locator("main")).to_contain_text("O dia 1º vale como fechamento do mês anterior")
+    expect(p.locator("main")).to_contain_text("O saldo de cada linha é o da abertura do mês")
     cabe(p)
     enviar(p, b"nao e excel")
     expect(p.get_by_role("alert")).to_have_text("Não consegui abrir. Envie um arquivo do Excel (.xlsx).")
@@ -62,17 +62,20 @@ def test_enviar_conferir_e_gravar(pagina):
 def test_celular_mostra_os_meses_em_colunas(pagina):
     p = pagina
     importar(p)
-    p.get_by_role("button", name="2026", exact=True).click()
     colunas = p.locator(".pes button")
+    expect(colunas).to_have_count(12)  # abre nos últimos 12 meses: em janeiro, o ano novo teria uma coluna só
+    expect(colunas.last).to_have_attribute("aria-label", "Janeiro de 2027: R$\u00a071.700,00")
+    expect(colunas.first).to_have_attribute("aria-label", "Fevereiro de 2026: R$\u00a059.600,00")
+    p.get_by_role("button", name="2026", exact=True).click()
     expect(colunas).to_have_count(12)
     expect(p.locator(".pes .vago")).to_have_count(1)
     p.get_by_role("button", name="Agosto: R$").click()
     aberto = p.locator(".mes-aberto")
-    expect(aberto).to_contain_text("Fim de agosto de 2026")
+    expect(aberto).to_contain_text("Abertura de agosto de 2026")
     expect(aberto.locator(".hero")).to_have_text("R$66.200,00")
     expect(aberto.locator(".par b")).to_have_text(["2.200,00", "64.000,00"])
     expect(aberto.locator(".cartao .cima")).to_have_text(["Banco Azul58.700,00", "SolPrev7.000,00", "Banco Verde500,00"])
-    expect(aberto).to_contain_text("▲ 1.100,00 no mês")
+    expect(aberto).to_contain_text("▲ 1.100,00 desde o mês anterior")
     foto(p, "historico-celular")
     p.get_by_role("button", name="Maio: R$").click()
     expect(aberto).to_contain_text("Estimado")
@@ -95,6 +98,10 @@ def test_computador_mostra_conta_investimentos_e_total(pagina):
     p = pagina
     importar(p)
     p.set_viewport_size(dict(width=1280, height=800))
+    expect(p.locator(".fecho b")).to_have_count(12)
+    expect(p.locator(".fecho b").first).to_have_text("Janeiro de 2027")
+    expect(p.locator(".evolucao button")).to_have_count(12)
+    foto(p, "historico-1280-12meses")
     p.get_by_role("button", name="2026", exact=True).click()
     dezembro = p.locator(".fecho").first
     expect(dezembro.locator(".n")).to_have_text(["2.600,00", "68.000,00", "70.600,00"])
@@ -124,6 +131,7 @@ def test_informar_o_saldo_do_mes(pagina):
     p = pagina
     importar(p)
     p.get_by_role("button", name="Informar saldo de fevereiro").click()
+    expect(p.locator("main")).to_contain_text("É o saldo no começo do dia 1º, igual ao do fim do mês anterior.")
     azul = p.get_by_label("Banco Azul, Conta corrente")
     gravar = p.locator("main .btn.primary")
     expect(gravar).to_be_disabled()
@@ -147,7 +155,7 @@ def test_informar_o_saldo_do_mes(pagina):
         foto(p, f"historico-digitar-{largura}")
     p.set_viewport_size(dict(width=390, height=844))
     p.get_by_role("button", name="Gravar 5 saldos").click()
-    expect(p.locator(".mes-aberto")).to_contain_text("Fim de fevereiro de 2027")
+    expect(p.locator(".mes-aberto")).to_contain_text("Abertura de fevereiro de 2027")
     expect(p.locator(".mes-aberto .hero")).to_have_text("R$71.795,60")
     d = p.evaluate("fetch('/api/historico').then(r => r.json())")
     assert d["partes"]["corrente"]["Banco Novo"]["saldos"][-1] == -5000 and d["partes"]["corrente"]["Banco Azul"]["origens"][-1] == "manual"
@@ -158,7 +166,7 @@ def test_sem_conexao_ao_gravar_nao_perde_o_digitado(pagina):
     importar(p)
     p.get_by_role("button", name="Informar saldo de fevereiro").click()
     p.get_by_label("Banco Azul, Conta corrente").fill("10")
-    p.route("**/api/historico/2027-02", lambda r: r.abort())
+    p.route("**/api/historico/abertura/2027-02", lambda r: r.abort())
     p.get_by_role("button", name="Gravar 1 saldo").click()
     expect(p.get_by_role("alert")).to_contain_text("Sem conexão")
     expect(p.get_by_label("Banco Azul, Conta corrente")).to_have_value("10")
