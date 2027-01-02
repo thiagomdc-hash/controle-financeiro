@@ -255,6 +255,7 @@ LONGA = planilha(*[[dia(2024 + n // 12, n % 12 + 1), "Banco Azul", 1000 + 10 * n
 def importar_longa(p):
     enviar(p, LONGA)
     p.get_by_role("button", name="Gravar 74 saldos").click()
+    expect(p.locator("#aviso")).to_contain_text("Histórico gravado")  # antes disso, a tela ainda se redesenha
     expect(p.locator(".curva")).to_be_visible()
 
 
