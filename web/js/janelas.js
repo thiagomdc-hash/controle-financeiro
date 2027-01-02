@@ -1,9 +1,10 @@
 // Janelas de incluir e editar.
+import { abrirCobranca, listarFins } from "./assinaturas.js";
 import { camposDaConta } from "./banco.js";
 import { comCalendario } from "./campos.js";
 import { janelaCartao } from "./cartoes.js";
 import { contasAtivas, descartar, estado, mudar, podeMudar, salvarNovo } from "./estado.js";
-import { parcelar, proximo, vencimento } from "./fatura.js";
+import { cobrancas, parcelar, proximo, vencimento } from "./fatura.js";
 import { campoSituacao } from "./situacao.js";
 import { contaPorId, escolhaDeConta, gravarTransferencia, quemRecebe, secaoDeTipos, trocaDeContas, textoPorId } from "./tipos.js";
 import { $, api, avisar, brl, centavos, ddmm, diasEntre, h, nomeDoMes, partes, plural, somarMes, valoresEscondidos } from "./util.js";
@@ -125,7 +126,8 @@ function diaLancado(l, dia) {
 }
 
 /** Sem argumento, inclui. Com `l`, edita o que está no servidor. Com `pendente`, corrige um recusado. */
-export function janelaLancamento({ l, pendente, tipo: comecaEm } = {}) {
+export function janelaLancamento({ l, pendente, tipo: comecaEm, assinatura } = {}) {
+  if (l?.assinatura_id) return abrirCobranca(l);
   const contas = contasAtivas();
   if (!contas.length && !(comecaEm && estado.partesLivres.some((p) => p.tem))) {
     if (estado.semRede) return avisar("Inclua uma conta quando a internet voltar.");
@@ -141,7 +143,7 @@ export function janelaLancamento({ l, pendente, tipo: comecaEm } = {}) {
   // Um código por janela aberta: tocar duas vezes em Salvar não grava duas vezes
   const pedido = crypto.randomUUID();
   base.terceiro = l?.terceiro || pendente?.corpo.terceiro || "";
-  let tipo = base.terceiro && !estado.semRede ? "transferencia" : base.tipo ?? comecaEm ?? "gasto", forma = base.cartao_id ? "cartao" : "conta", modo = base.vezes > 1 ? "parcelado" : "vista";
+  let tipo = base.terceiro && !estado.semRede ? "transferencia" : base.tipo ?? comecaEm ?? "gasto", forma = base.cartao_id || assinatura ? "cartao" : "conta", modo = base.vezes > 1 ? "parcelado" : assinatura ? "assinatura" : "vista", repete = "mes";
   let espera;
   const daPessoa = new Set(); // as listas em que alguém já escolheu: o app não sugere por cima nem apaga
 
@@ -171,7 +173,10 @@ export function janelaLancamento({ l, pendente, tipo: comecaEm } = {}) {
   }
   listarCartoes(base.cartao_id);
   if (base.vezes > 1) vezes.value = base.vezes;
-  doCartao.append(h("div", { class: "pair" }, campoCartao, !estado.semRede && !l && cadastrar), opcoes("Como pagou", [["vista", "À vista"], ["parcelado", "Parcelado"]], modo, (v) => { modo = v; ver(); }), blocoVezes);
+  // a assinatura entra sozinha em cada fatura. Precisa de internet, e a compra que já existe não vira assinatura
+  const podeRepetir = !l && !pendente && !estado.semRede, ate = h("select", {}), seRepete = () => noCartao() && modo === "assinatura";
+  const blocoRepete = h("div", {}, grupo("Repete", opcoes("Repete", [["mes", "Todo mês"], ["ano", "Todo ano"]], repete, (v) => { repete = v; ver(); })), campo("Até quando", ate));
+  doCartao.append(h("div", { class: "pair" }, campoCartao, !estado.semRede && !l && cadastrar), opcoes("Como pagou", [["vista", "À vista"], ["parcelado", "Parcelado"], ...(podeRepetir ? [["assinatura", "Assinatura"]] : [])], modo, (v) => { modo = v; ver(); }), blocoVezes, blocoRepete);
   const pagamento = h("div", { class: "forma" }, h("h3", {}, "Forma de pagamento"), !l && opcoes("Forma de pagamento", [["conta", "Sai da conta"], ["cartao", "Cartão de crédito"]], forma, (v) => { forma = v; ver(); }), daConta, doCartao);
 
   // receita: de onde veio
@@ -203,6 +208,12 @@ export function janelaLancamento({ l, pendente, tipo: comecaEm } = {}) {
   function explicarCartao() {
     const c = estado.cartoes.find((x) => String(x.id) === cartao.value), v = centavos(valor.value), q = modo === "vista" ? 1 : Number(vezes.value);
     if (!c) return [h("b", {}, "Nenhum cartão ainda"), "Cadastre um, com o dia do vencimento e o melhor dia de compra."];
+    if (modo === "assinatura") {
+      const n = Number(data.value.slice(8));
+      return [h("b", {}, repete === "ano" ? `Entra sozinha todo ano, em ${ddmm(data.value)}` : `Entra sozinha todo mês, no dia ${n}`),
+        h("ul", {}, cobrancas(data.value, repete, ate.value, 3).map((d) => h("li", {}, h("span", {}, `Cobrança de ${repete === "ano" ? dma(d) : ddmm(d)}, vence em ${ddmm(vencimento(c, d))}`), h("span", {}, v > 0 && brl(v))))),
+        n > 28 && repete === "mes" && h("span", { class: "linha-aviso" }, "Nos meses mais curtos, vale o último dia."), h("span", { class: "linha-aviso" }, "O saldo da conta só muda quando você pagar a fatura.")].filter(Boolean);
+    }
     if (data.value > estado.hoje) return [h("b", {}, "Escolha a data em que comprou"), "No cartão, a data não pode ser futura."];
     // corrigir só o valor ou as parcelas não troca a fatura em que a compra já está
     const ja = compra && c.id === base.cartao_id && data.value === base.data ? somarMes(l.fatura, 1 - l.parcela) : "", ficou = ja && ja !== vencimento(c, data.value).slice(0, 7);
@@ -216,10 +227,11 @@ export function janelaLancamento({ l, pendente, tipo: comecaEm } = {}) {
   function ver() {
     const quando = dia(), futura = quando > estado.hoje, feito = datas.qual() === "pago", reembolso = origem.value === REEMBOLSO, tr = tipo === "transferencia";
     blocoCategoria.hidden = !comoGasto();
-    pagamento.hidden = tipo !== "gasto"; daConta.hidden = noCartao(); doCartao.hidden = !noCartao(); blocoVezes.hidden = modo === "vista";
+    pagamento.hidden = tipo !== "gasto"; daConta.hidden = noCartao(); doCartao.hidden = !noCartao(); blocoVezes.hidden = modo !== "parcelado"; blocoRepete.hidden = modo !== "assinatura";
+    if (seRepete() && data.value) listarFins(ate, data.value, repete);
     receita.hidden = tipo !== "receita"; blocoDevolve.hidden = !reembolso;
     transferencia.hidden = !tr;
-    datas.pintar(tipo, noCartao() ? "Comprado em" : tr ? "Data" : "");
+    datas.pintar(tipo, seRepete() ? "Primeira cobrança" : noCartao() ? "Comprado em" : tr ? "Data" : "");
     daSituacao.textContent = duasDatas() ? "Situação" : "Data";
     descricao.placeholder = DICAS[tipo];
     explica.textContent = reembolso ? "Devolve um gasto: diminui os gastos do mês, em vez de contar como receita." : ORIGENS[origem.selectedOptions[0]?.textContent] ?? "";
@@ -253,7 +265,7 @@ export function janelaLancamento({ l, pendente, tipo: comecaEm } = {}) {
     for (const x of [contaDoGasto, contaDaReceita, sai]) if (x !== el) x.value = el.value;
     if (recebe) recebe.por(el.value);
   });
-  for (const el of [valor, contaDoGasto, contaDaReceita, origem, devolve, cartao, vezes]) { el.addEventListener("input", ver); el.addEventListener("change", ver); }
+  for (const el of [valor, contaDoGasto, contaDaReceita, origem, devolve, cartao, vezes, ate]) { el.addEventListener("input", ver); el.addEventListener("change", ver); }
   descricao.addEventListener("input", sugerir);
   const tipos = !l && opcoes("Tipo", ["gasto", "receita", "transferencia"].map((t) => [t, NOMES_DE_TIPO[t]]), tipo, (t) => { tipo = t; ver(); sugerir(); });
   ver();
@@ -295,6 +307,10 @@ export function janelaLancamento({ l, pendente, tipo: comecaEm } = {}) {
       corpo = { ...comum, ...(recebe ? recebe.ler() : { conta_id: Number(contaDaReceita.value) }), categoria_id: Number(escolhida) || null, reembolso };
     } else if (noCartao()) {
       if (!cartao.value) falhar("Cadastre um cartão para continuar.", cadastrar);
+      if (seRepete()) {
+        const s = await api("POST", "assinaturas", { ...comum, cartao_id: Number(cartao.value), repete, fim: ate.value || null, categoria_id: Number(categoria.value) || null, pedido });
+        return mudar(() => {}, `${s.descricao || "Assinatura"}: entra sozinha ${repete === "ano" ? "todo ano" : "todo mês"}`, () => api("DELETE", `assinaturas/${s.id}`));
+      }
       if (comum.data > estado.hoje) falhar("A compra no cartão não pode ter data futura.", data);
       corpo = { ...comum, cartao_id: Number(cartao.value), vezes: modo === "vista" ? 1 : Number(vezes.value), categoria_id: Number(categoria.value) || null };
       if (comum.valor < corpo.vezes) falhar("O valor é baixo demais para dividir assim.", valor);

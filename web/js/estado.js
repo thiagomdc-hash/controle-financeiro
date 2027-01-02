@@ -6,7 +6,7 @@ import { api, avisar, brl, definirUsuario, hojeAqui, plural, SemRede } from "./u
 export const estado = {
   situacao: "abrindo", // abrindo | entrar | pronto | sem-nada
   usuario: null, hoje: hojeAqui(), contas: [], categorias: [], cores: [],
-  resumo: null, painel: null, ultimos: [], ultimaCopia: null, investimentos: [], abertura: null, imagens: {}, partesLivres: [], cartoes: [], faturasComoGasto: [],
+  resumo: null, painel: null, ultimos: [], ultimaCopia: null, investimentos: [], abertura: null, imagens: {}, partesLivres: [], cartoes: [], assinaturas: [], digital: null, faturasComoGasto: [],
   semRede: false, pendentes: [],
 };
 let desenhar = () => {};
@@ -35,7 +35,7 @@ export async function carregar() {
     if (quem && quem !== d.usuario.id) return recomecar();
     quem = d.usuario.id;
     Object.assign(estado, { situacao: "pronto", semRede: false, usuario: d.usuario, hoje: d.hoje, contas: d.contas, categorias: d.categorias,
-      cores: d.cores, resumo: d.resumo, painel: d.painel, ultimos: d.ultimos, ultimaCopia: d.ultima_copia, investimentos: d.investimentos, abertura: d.abertura, imagens: d.imagens, partesLivres: d.partes_livres, cartoes: d.cartoes, faturasComoGasto: d.faturas_como_gasto });
+      cores: d.cores, resumo: d.resumo, painel: d.painel, ultimos: d.ultimos, ultimaCopia: d.ultima_copia, investimentos: d.investimentos, abertura: d.abertura, imagens: d.imagens, partesLivres: d.partes_livres, cartoes: d.cartoes, assinaturas: d.assinaturas, digital: d.digital, faturasComoGasto: d.faturas_como_gasto });
     definirUsuario(d.usuario.id);
     guardarMarcas([...d.contas, ...d.partes_livres, ...d.donos], d.pessoas, d.marcas);
     const { id, nome, email, papel, dona, compartilhada } = d.usuario;
@@ -48,8 +48,9 @@ export async function carregar() {
     }).catch(() => {});
   } catch (e) {
     if (e.status === 412) return recomecar();
+    if (e.status === 423) return; // trancado: a tela fica como está, por baixo do pedido da digital
     if (e.status === 401) { // o que falta enviar continua guardado; os nomes de contas e pessoas, não
-      Object.assign(estado, { situacao: "entrar", usuario: null });
+      Object.assign(estado, { situacao: "entrar", usuario: null, digital: null });
       await nomes.apagar().catch(() => {});
     } else {
       estado.semRede = true;

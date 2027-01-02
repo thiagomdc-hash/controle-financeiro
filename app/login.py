@@ -84,7 +84,7 @@ def abrir_sessao(con, config: Config, google_id: str, email: str, nome: str) -> 
             usuario = con.execute("INSERT INTO usuarios (google_id,email,nome) VALUES (?,?,?)", (google_id, email, nome or email)).lastrowid
             criar_categorias_iniciais(con, usuario)
         codigo = secrets.token_urlsafe(32)
-        con.execute("INSERT INTO sessoes VALUES (?,?,?)", (_resumo(codigo), usuario, int(time.time()) + DURACAO))
+        con.execute("INSERT INTO sessoes (resumo, usuario_id, expira_em) VALUES (?,?,?)", (_resumo(codigo), usuario, int(time.time()) + DURACAO))
     return codigo
 
 

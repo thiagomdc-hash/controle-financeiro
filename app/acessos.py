@@ -15,7 +15,7 @@ def pode(u: dict, metodo: str, caminho: str) -> str | None:
         return None
     if SO_DONO.match(caminho) or (metodo == "DELETE" and caminho == "/api/historico"):
         return f"Só {u['dona']} pode fazer isso."
-    if u["papel"] == "ve" and metodo not in ("GET", "HEAD") and caminho != "/api/sair":
+    if u["papel"] == "ve" and metodo not in ("GET", "HEAD") and caminho != "/api/sair" and not caminho.startswith("/api/digital"):  # a digital é da pessoa, não da base
         return "Seu acesso é só para ver."
     return None
 

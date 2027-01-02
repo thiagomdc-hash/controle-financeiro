@@ -24,6 +24,18 @@ Aprovado nas prévias em 01/01/2027. Programado com testes em `testes/test_carto
 - Um gasto deste mês em diante, numa categoria com nome de cartão ou fatura, pode ser a fatura inteira. O app pergunta, mostra o que muda e só troca quando a pessoa confirma. O saldo e o total do mês não mudam, e dá para desfazer.
 - Em Hoje, cada cartão mostra a fatura do mês (lançados e faltam) e as três seguintes no mesmo gráfico.
 
+## Assinaturas
+- Em "Como pagou", a opção Assinatura serve para o que o cartão cobra todo mês ou todo ano. Precisa de internet.
+- A cobrança entra sozinha, sem confirmar, na fatura em que cairia uma compra feita naquele dia. O saldo só muda quando a fatura é paga.
+- O app mostra as cobranças até três faturas depois do mês atual, e completa sozinho quando o mês vira.
+- Cobrança no dia 29, 30 ou 31: nos meses mais curtos, vale o último dia.
+- "Até quando" é o mês da última cobrança. Vazio: sem data para acabar.
+- O valor novo vale para a cobrança escolhida e as próximas, ou só para ela. O nome e a categoria valem para todas.
+- Cobrança em fatura paga não muda.
+- Encerrar tira a cobrança escolhida e as próximas. O que já foi cobrado fica. Dá para desfazer.
+- Se o vencimento ou o melhor dia do cartão mudar, as cobranças que ainda vão acontecer seguem os dias novos.
+- Cartão com assinatura não pode ser arquivado antes de encerrá-la. Para trocar de cartão: encerrar e incluir de novo.
+
 ## Datas do lançamento
 - São três: **pago em** (ou recebido em), **vence em** e **lançado em**. A que conta no saldo e no mês é a do pagamento.
 - Uma conta de dezembro paga em janeiro entra nos gastos de janeiro. Enquanto não é paga, fica prevista para o vencimento.

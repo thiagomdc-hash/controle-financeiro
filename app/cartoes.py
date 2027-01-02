@@ -69,12 +69,12 @@ def _validar(con, usuario: int, d: dict, id_: int | None = None) -> tuple:
 
 def _faturas(con, usuario: int, c) -> list[dict]:
     """Todas as faturas do cartão, da mais antiga à mais nova. O pagamento agendado também conta como pago."""
-    linhas = con.execute("""SELECT mes, sum(detalhado) AS detalhado, sum(compras) AS compras, sum(pago) AS pago, sum(agendado) AS agendado, max(quitada) AS quitada, max(informada) AS informada FROM (
-          SELECT p.fatura AS mes, p.valor AS detalhado, 1 AS compras, 0 AS pago, 0 AS agendado, 0 AS quitada, NULL AS informada FROM parcelas p JOIN compras x ON x.id = p.compra_id
+    linhas = con.execute("""SELECT mes, sum(detalhado) AS detalhado, sum(assinaturas) AS assinaturas, sum(compras) AS compras, sum(pago) AS pago, sum(agendado) AS agendado, max(quitada) AS quitada, max(informada) AS informada FROM (
+          SELECT p.fatura AS mes, p.valor AS detalhado, CASE WHEN x.assinatura_id IS NULL THEN 0 ELSE p.valor END AS assinaturas, 1 AS compras, 0 AS pago, 0 AS agendado, 0 AS quitada, NULL AS informada FROM parcelas p JOIN compras x ON x.id = p.compra_id
             WHERE x.usuario_id = :u AND x.cartao_id = :c AND x.excluido_em IS NULL
-          UNION ALL SELECT fatura, 0, 0, -valor, CASE WHEN situacao = 'previsto' THEN -valor ELSE 0 END, 0, NULL FROM lancamentos WHERE usuario_id = :u AND cartao_id = :c AND excluido_em IS NULL
-          UNION ALL SELECT fatura, 0, 0, valor, 0, 1, NULL FROM faturas_quitadas WHERE usuario_id = :u AND cartao_id = :c
-          UNION ALL SELECT fatura, 0, 0, 0, 0, 0, valor FROM faturas_informadas WHERE usuario_id = :u AND cartao_id = :c)
+          UNION ALL SELECT fatura, 0, 0, 0, -valor, CASE WHEN situacao = 'previsto' THEN -valor ELSE 0 END, 0, NULL FROM lancamentos WHERE usuario_id = :u AND cartao_id = :c AND excluido_em IS NULL
+          UNION ALL SELECT fatura, 0, 0, 0, valor, 0, 1, NULL FROM faturas_quitadas WHERE usuario_id = :u AND cartao_id = :c
+          UNION ALL SELECT fatura, 0, 0, 0, 0, 0, 0, valor FROM faturas_informadas WHERE usuario_id = :u AND cartao_id = :c)
         GROUP BY mes ORDER BY mes""", dict(u=usuario, c=c["id"])).fetchall()
     return [_fatura(c, l) for l in linhas]
 
@@ -84,7 +84,7 @@ def _fatura(c, l) -> dict:
     informada, detalhado = l["informada"], l["detalhado"]
     total = max(informada or 0, detalhado)
     return dict(mes=l["mes"], vence=vencimento(l["mes"], c["vence"]), total=total, pago=l["pago"], agendado=l["agendado"], resto=total - l["pago"], compras=l["compras"], quitada=bool(l["quitada"]),
-                informada=informada, detalhado=detalhado, falta=total - detalhado, passou=total - informada if informada else 0)
+                informada=informada, detalhado=detalhado, assinaturas=l["assinaturas"], falta=total - detalhado, passou=total - informada if informada else 0)
 
 
 def listar(con, usuario: int) -> list[dict]:
@@ -105,14 +105,20 @@ def criar(con, usuario: int, d: dict) -> dict:
 def editar(con, usuario: int, id_: int, d: dict) -> dict:
     """O vencimento novo vale para todas as faturas. O melhor dia novo, para as próximas compras."""
     with gravar(con):
-        _cartao(con, usuario, id_)
+        antes = _cartao(con, usuario, id_)
         con.execute("UPDATE cartoes SET nome = ?, vence = ?, melhor = ?, conta_id = ? WHERE usuario_id = ? AND id = ?", (*_validar(con, usuario, d, id_), usuario, id_))
+        if (antes["vence"], antes["melhor"]) != (d["vence"], d["melhor"]):
+            from . import assinaturas  # assinaturas usa este arquivo
+            assinaturas.refazer_faturas(con, usuario, _cartao(con, usuario, id_))
     return _por_id(con, usuario, id_)
 
 
 def arquivar(con, usuario: int, id_: int, sim: bool) -> dict:
     with gravar(con):
+        from . import assinaturas
         c = _cartao(con, usuario, id_, ativo=False)
+        if sim and (n := assinaturas.vivas(con, usuario, id_)):
+            raise Recusa(f"Este cartão tem {n} {'assinatura' if n == 1 else 'assinaturas'}. Encerre antes de arquivar.", 409)
         if sim and any(f["resto"] > 0 for f in _faturas(con, usuario, c)):
             raise Recusa("Este cartão tem fatura em aberto. Pague antes de arquivar.")
         if not sim and con.execute("SELECT 1 FROM cartoes WHERE usuario_id = ? AND arquivado_em IS NULL AND id <> ? AND normalizar(nome) = ?", (usuario, id_, normalizar(c["nome"]))).fetchone():
@@ -180,6 +186,8 @@ def _livre(con, usuario: int, x) -> None:
 def editar_compra(con, usuario: int, id_: int, d: dict) -> dict:
     with gravar(con):
         x = _compra(con, usuario, id_)
+        if x["assinatura_id"]:
+            raise Recusa("Esta compra é de uma assinatura. Mude pela assinatura, em Cartões.", 409)
         c, valor, vezes, data, descricao = _validar_compra(con, usuario, d, x["categoria_id"])
         if (c["id"], valor, vezes, data) != (x["cartao_id"], x["valor"], x["vezes"], x["data"]):
             _livre(con, usuario, x)

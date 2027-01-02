@@ -377,9 +377,10 @@ def listar_categorias(con, usuario) -> list[dict]:
     """`usos`: quantos lançamentos e compras no cartão têm a categoria, também os previstos. Compra parcelada conta uma vez."""
     return [{k: c[k] for k in ("id", "nome", "cor", "tipo", "usos")} | {"arquivada": bool(c["arquivada_em"]), "rende": c["tipo"] == "receita" and bool(c["rende"])} for c in con.execute(f"""
         SELECT k.*, {RENDE} AS rende, coalesce(u.usos, 0) AS usos FROM categorias k LEFT JOIN (SELECT categoria_id, count(*) AS usos FROM
-            (SELECT categoria_id FROM lancamentos WHERE usuario_id=? AND excluido_em IS NULL UNION ALL SELECT categoria_id FROM compras WHERE usuario_id=? AND excluido_em IS NULL)
+            (SELECT categoria_id FROM lancamentos WHERE usuario_id=? AND excluido_em IS NULL UNION ALL SELECT categoria_id FROM compras WHERE usuario_id=? AND excluido_em IS NULL
+            UNION ALL SELECT categoria_id FROM assinaturas a WHERE usuario_id=? AND (fim IS NULL OR (fim > gerada_ate AND fim >= substr(inicio, 1, 7))) AND NOT EXISTS (SELECT 1 FROM compras x WHERE x.assinatura_id=a.id AND x.excluido_em IS NULL))
             GROUP BY categoria_id) u ON u.categoria_id=k.id
-        WHERE k.usuario_id=? ORDER BY k.tipo, k.id""", (usuario, usuario, usuario))]
+        WHERE k.usuario_id=? ORDER BY k.tipo, k.id""", (usuario, usuario, usuario, usuario))]
 
 
 def _cor(cor: str) -> str:
@@ -432,7 +433,7 @@ def excluir_categoria(con, usuario, id_) -> None:
         c = _categoria_por_id(con, usuario, id_)
         if c["usos"]:
             raise Recusa(f"{c['nome']} tem {c['usos']} {'lançamento' if c['usos'] == 1 else 'lançamentos'}. Arquive a categoria ou troque a categoria deles antes.", 409)
-        for tabela in ("lancamentos", "compras"):
+        for tabela in ("lancamentos", "compras", "assinaturas"):
             con.execute(f"UPDATE {tabela} SET categoria_id=NULL WHERE usuario_id=? AND categoria_id=?", (usuario, id_))
         con.execute("DELETE FROM categorias WHERE usuario_id=? AND id=?", (usuario, id_))
 
@@ -697,7 +698,7 @@ _CONSULTA = f"""SELECT l.id, l.tipo, l.valor, l.data, l.situacao, l.descricao, l
   CASE WHEN l.tipo='receita' AND c.tipo='investimento' AND k.id IS NOT NULL AND NOT {RENDE} THEN 'aporte' WHEN l.tipo<>'transferencia' THEN NULL WHEN {_DE}={_PARA} THEN 'entre' WHEN {_PARA}='investimento' THEN 'aporte' WHEN {_DE}='investimento' THEN 'resgate'
     WHEN {_PARA}='poupanca' THEN 'guardado' WHEN {_DE}='poupanca' THEN 'reserva' ELSE 'entre' END AS movimento,
   l.reembolso, l.cartao_id, ct.nome AS cartao, l.fatura, NULL AS compra_id, NULL AS parcela, NULL AS vezes, NULL AS vence, NULL AS data_da_compra, NULL AS valor_da_compra, l.vencimento, l.lancado_em, l.agendado,
-  (SELECT nome FROM usuarios WHERE id=coalesce(l.autor_id, l.usuario_id)) AS autor
+  (SELECT nome FROM usuarios WHERE id=coalesce(l.autor_id, l.usuario_id)) AS autor, NULL AS assinatura_id, NULL AS cobranca
   FROM lancamentos l JOIN contas c ON c.id=l.conta_id
   LEFT JOIN categorias k ON k.id=l.categoria_id
   LEFT JOIN cartoes ct ON ct.id=l.cartao_id
@@ -709,7 +710,7 @@ PARCELAS = """SELECT x.id, 'gasto' AS tipo, -p.valor AS valor, p.data, CASE WHEN
   x.categoria_id, k.nome AS categoria, k.cor AS cor, NULL AS outra_conta_id, NULL AS outra_conta, NULL AS movimento,
   0 AS reembolso, x.cartao_id, ct.nome AS cartao, p.fatura, x.id AS compra_id, p.numero AS parcela, x.vezes, min(p.fatura || '-' || printf('%02d', ct.vence), date(p.fatura || '-01', '+1 month', '-1 day')) AS vence,
   x.data AS data_da_compra, x.valor AS valor_da_compra, NULL AS vencimento, x.lancado_em, 0 AS agendado,
-  (SELECT nome FROM usuarios WHERE id=coalesce(x.autor_id, x.usuario_id)) AS autor
+  (SELECT nome FROM usuarios WHERE id=coalesce(x.autor_id, x.usuario_id)) AS autor, x.assinatura_id, x.cobranca
   FROM parcelas p JOIN compras x ON x.id=p.compra_id JOIN cartoes ct ON ct.id=x.cartao_id LEFT JOIN categorias k ON k.id=x.categoria_id
   WHERE x.usuario_id=? """
 

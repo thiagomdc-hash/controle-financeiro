@@ -9,6 +9,11 @@ export function proximo(dia, depoisDe) {
 }
 /** Antes do melhor dia, a compra entra no próximo vencimento. No melhor dia ou depois, só no seguinte. */
 export const vencimento = (c, data) => proximo(c.vence, proximo(c.melhor, data));
+/** As datas das próximas `quantas` cobranças de uma assinatura. `fim`: o mês da última, se houver. */
+export function cobrancas(inicio, repete, fim, quantas) {
+  const meses = Array.from({ length: quantas }, (_, k) => somarMes(inicio.slice(0, 7), k * (repete === "ano" ? 12 : 1)));
+  return meses.filter((m) => !fim || m <= fim).map((m) => noDia(m, Number(inicio.slice(8))));
+}
 /** Uma parcela em cada fatura. Os centavos que sobram vão na primeira. `ja`: o mês da fatura em que a compra já está. */
 export function parcelar(c, valor, vezes, data, ja) {
   const cada = Math.floor(valor / vezes), primeiro = ja || vencimento(c, data).slice(0, 7);

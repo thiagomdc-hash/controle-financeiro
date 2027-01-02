@@ -16,7 +16,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, StrictBool, StrictInt, model_validator
 
-from . import acessos, backup, bancos, belvo, cartoes, conexao, datas, exportar, historico, indicadores, investimentos, investimentos_simulados, login, painel, pluggy, regras, rendimento, titulares
+from . import acessos, assinaturas, backup, bancos, belvo, cartoes, conexao, datas, digital, exportar, historico, indicadores, investimentos, investimentos_simulados, login, painel, pluggy, regras, rendimento, titulares
 from .banco import conectar, migrar, quem_lanca
 from .config import Config
 
@@ -84,6 +84,56 @@ class DadosCompra(BaseModel):
     data: str
     descricao: str = Field("", max_length=300)
     categoria_id: Id | None = None
+
+
+Base64 = Annotated[str, Field(min_length=1, max_length=8000)]
+
+
+class Confirmacao(BaseModel):
+    credencial: Annotated[str, Field(min_length=1, max_length=1400)]
+    dados: Base64
+    cliente: Base64
+    assinatura: Base64
+
+
+class NovaDigital(BaseModel):
+    credencial: Annotated[str, Field(min_length=1, max_length=1400)]
+    chave: Base64
+    algoritmo: Literal[-7, -257]
+    dados: Base64
+    cliente: Base64
+
+
+class EsperaDaDigital(BaseModel):
+    espera: Literal[0, 2, 10]
+
+
+class NovaAssinatura(BaseModel):
+    cartao_id: Id
+    valor: StrictInt
+    data: str  # a primeira cobrança. O dia dela vale para as outras
+    repete: Literal["mes", "ano"] = "mes"
+    fim: str | None = None  # o último mês. Vazio: sem data para acabar
+    descricao: str = Field("", max_length=300)
+    categoria_id: Id | None = None
+    pedido: Codigo
+
+
+class DadosAssinatura(BaseModel):
+    valor: StrictInt | None  # vazio: não mudou
+    vale: Literal["uma", "todas"] = "todas"
+    cobranca: str  # o mês a partir do qual o valor muda
+    fim: str | None
+    descricao: str = Field("", max_length=300)
+    categoria_id: Id | None = None
+
+
+class MesDaCobranca(BaseModel):
+    cobranca: str
+
+
+class FimDaAssinatura(BaseModel):
+    fim: str | None
 
 
 class DadosCartao(BaseModel):
@@ -330,6 +380,7 @@ def manutencao(config: Config) -> None:
     with closing(conectar(config.banco)) as con:
         regras.limpar_excluidos(con)
         login.limpar_vencidas(con)
+        assinaturas.completar(con)
 
 
 def criar_app(config: Config) -> FastAPI:
@@ -383,7 +434,7 @@ def criar_app(config: Config) -> FastAPI:
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=vida)
     prefixo = "__Host-" if config.seguro else ""
-    SESSAO, IDA, IDA_BELVO = prefixo + "sessao", prefixo + "entrar", prefixo + "belvo"
+    SESSAO, APARELHO, IDA, IDA_BELVO = prefixo + "sessao", prefixo + "aparelho", prefixo + "entrar", prefixo + "belvo"
     biscoito = dict(httponly=True, secure=config.seguro, samesite="lax", path="/")
 
     def erro(mensagem: str, status: int) -> JSONResponse:
@@ -448,20 +499,21 @@ def criar_app(config: Config) -> FastAPI:
         con.execute("SELECT 1 FROM usuarios LIMIT 1").fetchone()
         return {"ok": True}
 
-    def abrir(con, *identidade) -> Response:
+    def abrir(request, con, *identidade) -> Response:
         try:
             codigo = login.abrir_sessao(con, config, *identidade)
         except login.LoginRecusado as e:
             return RedirectResponse(f"/?erro={e}", 303)
+        digital.reconhecer(con, codigo, request.cookies.get(APARELHO))
         r = RedirectResponse("/", 303)
         r.set_cookie(SESSAO, codigo, max_age=login.DURACAO, **biscoito)
         return r
 
     @app.get("/entrar")
-    def entrar(con: Con, email: str = ""):
+    def entrar(request: Request, con: Con, email: str = ""):
         if config.simulado:
             email = email or min(config.emails)
-            return abrir(con, "simulado-" + email, email, email.split("@")[0].title())
+            return abrir(request, con, "simulado-" + email, email, email.split("@")[0].title())
         endereco, guardar = login.comecar(config)
         r = RedirectResponse(endereco, 303)
         r.set_cookie(IDA, guardar, max_age=600, **biscoito)
@@ -471,7 +523,7 @@ def criar_app(config: Config) -> FastAPI:
     def retorno(request: Request, con: Con, code: str = "", state: str = ""):
         try:
             d = login.terminar(config, request.cookies.get(IDA, ""), state, code)
-            r = abrir(con, d["sub"], d.get("email", ""), d.get("name", ""))
+            r = abrir(request, con, d["sub"], d.get("email", ""), d.get("name", ""))
         except login.LoginRecusado as e:
             r = RedirectResponse(f"/?erro={e}", 303)
         r.delete_cookie(IDA, **biscoito)
@@ -484,7 +536,7 @@ def criar_app(config: Config) -> FastAPI:
     @app.get("/entrar/belvo")
     def entrar_no_belvo(request: Request, con: Con):
         u = login.quem_e(con, config, request.cookies.get(SESSAO))
-        if not u or u["papel"] != "dono":
+        if not u or u["papel"] != "dono" or digital.trancada(con, request.cookies[SESSAO]):
             return RedirectResponse("/", 303)
         if not conexao.disponivel(config):
             return RedirectResponse("/#investimentos", 303)
@@ -517,15 +569,53 @@ def criar_app(config: Config) -> FastAPI:
         r.delete_cookie(SESSAO, **biscoito)
         return r
 
+    # ---------- digital ----------
+
+    @app.post("/api/digital/desafio")
+    def desafio_da_digital(request: Request, con: Con, u: Usuario):
+        return digital.novo_desafio(con, request.cookies[SESSAO]) | dict(codigo=str(u["eu"]), nome=u["nome"], email=u["email"])
+
+    @app.post("/api/digital/abrir")
+    def abrir_com_a_digital(request: Request, con: Con, u: Usuario, d: Confirmacao):
+        digital.abrir(con, config.url, request.cookies[SESSAO], d.model_dump())
+        return {"ok": True}
+
+    @app.post("/api/digital/saiu")
+    def saiu_do_app(request: Request, con: Con, u: Usuario):
+        digital.saiu(con, request.cookies[SESSAO])
+        return {"ok": True}
+
+    @app.post("/api/digital")
+    def ligar_digital(request: Request, con: Con, u: Usuario, d: NovaDigital):
+        aparelho = digital.ligar(con, config.url, u["eu"], request.cookies[SESSAO], d.model_dump())
+        r = JSONResponse({"ok": True})
+        r.set_cookie(APARELHO, aparelho, max_age=400 * 24 * 3600, **biscoito)
+        return r
+
+    @app.get("/api/digital")
+    def sinal_de_vida(u: Usuario):
+        """Com o app aberto e parado, a tela chama isto para o tempo de espera não correr."""
+        return {"ok": True}
+
+    @app.put("/api/digital")
+    def mudar_espera(request: Request, con: Con, u: Usuario, d: EsperaDaDigital):
+        digital.mudar_espera(con, request.cookies[SESSAO], d.espera)
+        return {"ok": True}
+
+    @app.delete("/api/digital/{id}")
+    def desligar_digital(request: Request, con: Con, u: Usuario, id: Id):
+        digital.desligar(con, u["eu"], request.cookies[SESSAO], id)
+        return {"ok": True}
+
     # ---------- dados ----------
 
     @app.get("/api/inicio")
-    def inicio(con: Con, u: Usuario):
+    def inicio(request: Request, con: Con, u: Usuario):
         hoje = datas.hoje().isoformat()
         copia = backup.ultima(config.copias)
-        return dict(usuario=acessos.na_tela(con, u), hoje=hoje, contas=regras.listar_contas(con, u["id"], arquivadas=True),
+        return dict(usuario=acessos.na_tela(con, u), digital=digital.na_tela(con, u["eu"], request.cookies[SESSAO]), hoje=hoje, contas=regras.listar_contas(con, u["id"], arquivadas=True),
                     categorias=regras.listar_categorias(con, u["id"]), cores=regras.CORES, resumo=historico.resumo(con, u["id"], hoje[:7]),
-                    ultimos=regras.listar_lancamentos(con, u["id"], situacao="realizado", limite=6, cartoes=True)["itens"], cartoes=cartoes.listar(con, u["id"]), faturas_como_gasto=cartoes.faturas_como_gasto(con, u["id"]),
+                    ultimos=regras.listar_lancamentos(con, u["id"], situacao="realizado", limite=6, cartoes=True)["itens"], cartoes=cartoes.listar(con, u["id"]), assinaturas=assinaturas.listar(con, u["id"]), faturas_como_gasto=cartoes.faturas_como_gasto(con, u["id"]),
                     investimentos=investimentos.gravados(con, u["id"]), abertura=historico.para_hoje(con, u["id"]), painel=painel.ver(con, u["id"]), imagens=regras.imagens(con, u["id"]), partes_livres=historico.partes_livres(con, u["id"]),
                     marcas=regras.marcas(con, u["id"]), pessoas=regras.pessoas(con, u["id"]), donos=[dict(banco=b, nome=d["nome"], titular=d["titular"]) for b, d in historico.dados_dos_bancos(con, u["id"]).items()],
                     ultima_copia=copia.stem.removeprefix("diaria-") if copia else None)
@@ -585,6 +675,27 @@ def criar_app(config: Config) -> FastAPI:
     @app.post("/api/compras/{id}/restaurar")
     def restaurar_compra(con: Con, u: Usuario, id: Id):
         return cartoes.restaurar_compra(con, u["id"], id)
+
+    @app.post("/api/assinaturas")
+    def criar_assinatura(con: Con, u: Usuario, d: NovaAssinatura):
+        return assinaturas.criar(con, u["id"], d.model_dump())
+
+    @app.put("/api/assinaturas/{id}")
+    def editar_assinatura(con: Con, u: Usuario, id: Id, d: DadosAssinatura):
+        return assinaturas.editar(con, u["id"], id, d.model_dump())
+
+    @app.delete("/api/assinaturas/{id}")
+    def excluir_assinatura(con: Con, u: Usuario, id: Id):
+        assinaturas.excluir(con, u["id"], id)
+        return {"ok": True}
+
+    @app.post("/api/assinaturas/{id}/encerrar")
+    def encerrar_assinatura(con: Con, u: Usuario, id: Id, d: MesDaCobranca):
+        return assinaturas.encerrar(con, u["id"], id, d.cobranca)
+
+    @app.post("/api/assinaturas/{id}/reabrir")
+    def reabrir_assinatura(con: Con, u: Usuario, id: Id, d: FimDaAssinatura):
+        return assinaturas.reabrir(con, u["id"], id, d.fim)
 
     @app.post("/api/cartoes")
     def criar_cartao(con: Con, u: Usuario, d: DadosCartao):
@@ -900,10 +1011,13 @@ def _exigir_login(config: Config, sessao: str, erro):
         if request.url.path.startswith("/api/"):
             def verificar():
                 with closing(conectar(config.banco)) as con:
-                    return login.quem_e(con, config, request.cookies.get(sessao))
-            u = await asyncio.to_thread(verificar)
+                    u = login.quem_e(con, config, request.cookies.get(sessao))
+                    return u, bool(u) and request.url.path not in digital.LIVRES and digital.trancada(con, request.cookies[sessao])
+            u, trancada = await asyncio.to_thread(verificar)
             if not u:
                 return erro("Entre de novo para continuar.", 401)
+            if trancada:
+                return erro("Confirme a digital para continuar.", 423)
             if motivo := acessos.pode(u, request.method, request.url.path):
                 return erro(motivo, 403)
         return await seguir(request)

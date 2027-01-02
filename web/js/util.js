@@ -34,6 +34,7 @@ const DESENHOS = {
   agendado: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5.3l3.4 2"/>',
   conferir: '<circle cx="12" cy="12" r="9"/><path d="M9.6 9.6a2.5 2.5 0 1 1 3.5 2.3c-.8.4-1.1.9-1.1 1.7M12 16.6v.1"/>',
   pago: '<circle class="cheio" cx="12" cy="12" r="9"/><path class="v-ok" d="m8 12.3 2.8 2.8L16 9.6"/>',
+  digital: '<path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4M14 13.12c0 2.38 0 6.38-1 8.88M17.29 21.02c.12-.6.43-2.3.5-3.02M2 12a10 10 0 0 1 18-6M2 16h.01M21.8 16c.2-2 .131-5.354 0-6M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2M8.65 22c.21-.66.45-1.32.57-2M9 6.8a6 6 0 0 1 9 5.2v2"/>',
   cartao: '<path d="M3 6h18v12H3zM3 10.2h18M6 14.5h4"/>',
   antes: '<path d="m15 5-7 7 7 7"/>',
   depois: '<path d="m9 5 7 7-7 7"/>',
@@ -81,7 +82,7 @@ export function somarMes(mes, n) {
 export const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
 
 // ---------- servidor ----------
-export class SemRede extends Error {}
+export class SemRede extends Error { name = "SemRede"; }
 export class ErroApi extends Error {
   constructor(mensagem, status) { super(mensagem); this.status = status; }
 }
@@ -102,6 +103,7 @@ export async function api(metodo, caminho, corpo) {
   } catch {
     throw new SemRede("Sem conexão. Tente de novo quando a internet voltar.");
   }
+  if (r.status === 423) dispatchEvent(new Event("trancar")); // passou do tempo fora do app: pede a digital
   const dados = await r.json().catch(() => ({}));
   throw new ErroApi(dados.erro || "Algo deu errado no servidor. Tente de novo em instantes.", r.status);
 }

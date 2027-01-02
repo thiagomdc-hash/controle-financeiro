@@ -60,7 +60,7 @@ def test_so_ver_nao_muda_nada(app, ana, caio):
     feitos = 0
     for r in app.routes:
         for m in getattr(r, "methods", None) or ():
-            if m in ("POST", "PUT", "DELETE", "PATCH") and r.path != "/api/sair":
+            if m in ("POST", "PUT", "DELETE", "PATCH") and r.path != "/api/sair" and not r.path.startswith("/api/digital"):
                 caminho = r.path.replace("{id}", str(conta)).replace("{mes}", "2027-03").replace("{servico}", "belvo").replace("{numero}", "1")
                 resposta = caio.request(m, caminho, json={})
                 assert resposta.status_code == 403, (m, r.path, resposta.status_code)

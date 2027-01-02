@@ -14,10 +14,19 @@ def patrimonio(p):
     return p.evaluate("fetch('/api/inicio').then(r => r.json())")["resumo"]["patrimonio"]
 
 
+def desde_o_dia_1(p):
+    """As contas nascem com a data de hoje. Aqui elas já existiam na abertura, seja qual for o dia em que o teste roda."""
+    assert p.evaluate("""async () => { const i = await (await fetch('/api/inicio')).json(), r = [];
+        for (const { nome, tipo, dia_a_dia, saldo_inicial, id } of i.contas) r.push((await fetch('/api/contas/' + id, { method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-Usuario': String(i.usuario.id) },
+          body: JSON.stringify({ nome, tipo, dia_a_dia, saldo_inicial, data_inicial: i.hoje.slice(0, 7) + '-01' }) })).status);
+        return r; }""") == [200, 200]
+
+
 def test_avisa_mostra_e_junta_sem_contar_em_dobro(pagina):
     p = pagina
     incluir_conta(p, "Banco Azul", "90000")
     incluir_conta(p, "Banco Verde", "70000")
+    desde_o_dia_1(p)
     historia(p, Banco_Azul=(100000, 500000), Banco_Lilas=(70000, None), Banco_Sol=(None, 30000))
     assert patrimonio(p) == 860000
     expect(p.locator("main")).to_contain_text("2 contas podem estar contadas duas vezes no patrimônio")

@@ -1,4 +1,5 @@
 // Ponto de partida: cabeçalho, troca de tela e avisos do navegador.
+import { aoDestrancar, aoSair, aoVoltar, darSinal, trancar } from "./digital.js";
 import { aoMudar, carregar, estado, meusPendentes, podeMudar, sincronizar } from "./estado.js";
 import { devolverFoco, janelaLancamento } from "./janelas.js";
 import { investimentos } from "./investimentos.js";
@@ -101,8 +102,11 @@ addEventListener("redesenhar", desenhar);
 const acordar = async () => { await carregar(); await sincronizar(); };
 addEventListener("online", acordar);
 addEventListener("offline", () => { estado.semRede = true; desenhar(); });
-document.addEventListener("visibilitychange", () => { if (!document.hidden) acordar(); });
+aoDestrancar(acordar);
+addEventListener("trancar", trancar);
+document.addEventListener("visibilitychange", () => { if (document.hidden) return aoSair(); aoVoltar(); acordar(); });
 setInterval(() => {
+  if (!document.hidden) darSinal();
   if (!document.hidden && (estado.semRede || meusPendentes().some((p) => !p.erro) || (estado.usuario && estado.hoje !== hojeAqui()))) acordar();
 }, 30000);
 

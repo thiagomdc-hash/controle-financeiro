@@ -1,6 +1,7 @@
 // As telas. Cada função devolve o conteúdo do painel.
 import { investimentosGravados } from "./investimentos.js";
 import { deQuem, quemLancou, quemUsa } from "./acesso.js";
+import { digitalEmAjustes } from "./digital.js";
 import { contasAtivas, ehDono, estado, meusPendentes, mudar, podeMudar, sair } from "./estado.js";
 import { cartoesEmHoje, emAberto, janelaPagar } from "./cartoes.js";
 import { devolverFoco, diferenca, excluirCategoria, janelaAjuste, janelaCategoria, janelaIncluirConta, janelaLancamento, janelaPendente, nomeDaCor, NOMES_DE_TIPO, TIPOS_DE_CONTA } from "./janelas.js";
@@ -22,7 +23,7 @@ export const nomeDo = (l) => semParcela(l) + (l.vezes > 1 ? `, ${l.parcela} de $
 /** De onde saiu ou para onde foi: a conta, as duas contas ou o cartão. */
 function ondeDe(l) {
   const esta = contaPorId(l.conta_id, l.conta), outra = l.outra_conta && contaPorId(l.outra_conta_id, l.outra_conta);
-  return l.compra_id ? `Cartão ${l.cartao}` : l.tipo === "transferencia" ? [l.valor < 0 ? esta : outra, " para ", l.valor < 0 ? outra : esta] : l.terceiro ? [esta, ` para ${l.terceiro}`] : esta;
+  return l.compra_id ? `Cartão ${l.cartao}${l.assinatura_id ? ", assinatura" : ""}` : l.tipo === "transferencia" ? [l.valor < 0 ? esta : outra, " para ", l.valor < 0 ? outra : esta] : l.terceiro ? [esta, ` para ${l.terceiro}`] : esta;
 }
 /** O que ainda não aconteceu abre a situação. O resto abre para editar. A fatura em aberto é paga na janela do cartão. */
 function abrir(l) {
@@ -360,6 +361,7 @@ export function ajustes() {
         h("header", {}, h("h3", {}, "Investimentos")),
         h("p", { class: "apoio" }, "Traga o valor dos seus investimentos pelo Belvo ou pelo Pluggy, uma vez por dia. Você escolhe o que entra."),
         h("a", { class: "link", href: "#investimentos", "data-foco": "investimentos" }, "Abrir investimentos")],
+        digitalEmAjustes(),
         h("header", {}, h("h3", {}, "Seus dados")),
         h("p", { class: "apoio" }, "Baixe contas, categorias e lançamentos em planilhas CSV, que abrem no Excel."),
         h("a", { class: "link", href: "/api/exportar", download: true }, "Baixar tudo em CSV"),

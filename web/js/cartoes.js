@@ -1,4 +1,5 @@
 // Cartões de crédito: as faturas em aberto, o cadastro e o pagamento. As regras estão em docs/plano-cartao.md.
+import { assinaturasEFaturas } from "./assinaturas.js";
 import { bancoDoNome, carregarBancos, logo } from "./banco.js";
 import { comCalendario } from "./campos.js";
 import { carregar, contasAtivas, estado, mudar, podeMudar } from "./estado.js";
@@ -198,15 +199,18 @@ async function abrir(c, f) {
   aberta = aberta === chave ? null : chave;
   redesenhar();
 }
-/** As compras da fatura aberta, lidas quando ela se abre e de novo quando algo muda. */
-function itensDe(c, f) {
-  const chave = `${c.id}|${f.mes}`;
+/** As compras de uma fatura, lidas quando ela se abre e de novo quando algo muda. */
+function lerItens(c, mes) {
+  const chave = `${c.id}|${mes}`;
   if (lidoCom !== estado.cartoes) { lidos = {}; lidoCom = estado.cartoes; }
   if (!lidos[chave]) {
     lidos[chave] = { texto: "Abrindo." };
-    api("GET", `cartoes/${c.id}/faturas/${f.mes}`).then((l) => { lidos[chave] = { l }; }, (e) => { lidos[chave] = { texto: e.message }; }).then(redesenhar);
+    api("GET", `cartoes/${c.id}/faturas/${mes}`).then((l) => { lidos[chave] = { l }; }, (e) => { lidos[chave] = { texto: e.message }; }).then(redesenhar);
   }
-  const { l, texto } = lidos[chave];
+  return lidos[chave];
+}
+function itensDe(c, f) {
+  const { l, texto } = lerItens(c, f.mes);
   return l && !l.length ? h("p", { class: "apoio" }, "Nenhuma compra lançada nesta fatura.") : l ? h("ul", {}, l.map((i) => h("li", {}, h("button", { "data-foco": `item-${i.compra_id}-${i.parcela}`, onclick: () => janelaLancamento({ l: i }) }, h("span", {}, ddmm(i.data_da_compra)), h("b", {}, nomeDo(i)), h("span", {}, brl(-i.valor)))))) : h("p", { class: "apoio" }, texto);
 }
 
@@ -238,7 +242,7 @@ export function cartoes() {
   const ativos = estado.cartoes.filter((c) => !c.arquivado), arquivados = estado.cartoes.filter((c) => c.arquivado);
   return [
     faixa("Cartões", plural(ativos.length, "cartão", "cartões"), h("div", { class: "options" }, h("button", { "data-foco": "novo-cartao", onclick: () => janelaCartao() }, "Cadastrar cartão"), h("a", { class: "link", href: "#lancamentos", "data-foco": "volta" }, "Voltar"))),
-    h("div", { class: "cadastro" }, perguntasDaFatura(), ativos.length ? ativos.map(umCartao) : vazio(podeMudar() ? "Nenhum cartão ainda. Cadastre o primeiro com o dia do vencimento e o melhor dia de compra." : "Nenhum cartão ainda."),
+    h("div", { class: "cadastro" }, perguntasDaFatura(), ativos.length ? [ativos.map(umCartao), assinaturasEFaturas(ativos, lerItens)] : vazio(podeMudar() ? "Nenhum cartão ainda. Cadastre o primeiro com o dia do vencimento e o melhor dia de compra." : "Nenhum cartão ainda."),
       arquivados.length > 0 && [h("h3", { class: "sub" }, "Arquivados"), h("ul", { class: "linhas" }, arquivados.map((c) => h("li", {}, h("div", { class: "linha" }, h("b", {}, c.nome)),
         h("button", { class: "link", "data-foco": `reativar-cartao-${c.id}`, "aria-label": `Reativar: ${c.nome}`, onclick: () => mudar(() => api("POST", `cartoes/${c.id}/reativar`), `${c.nome}: reativado`) }, "Reativar"))))]),
   ];
