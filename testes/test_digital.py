@@ -91,6 +91,17 @@ def test_sempre_que_abrir(ana, agora):
     assert ana.put("/api/digital", json=dict(espera=7)).status_code == 422
 
 
+def test_sempre_que_abrir_nao_depende_do_aviso_de_saida(ana, agora):
+    """App fechado à força ou sem sinal: o aviso não chega, e a abertura tranca assim mesmo."""
+    abrindo = lambda: ana.get("/api/inicio?abrindo=1").status_code
+    cel = ligar(ana)
+    assert abrindo() == 200  # com espera de 2 minutos, abrir logo em seguida não pede
+    ana.put("/api/digital", json=dict(espera=0))
+    assert abrindo() == 423
+    assert inicio(ana) == 423 and ana.get("/api/exportar").status_code == 423  # e continua trancado
+    assert tentar(ana, cel) == 200 and inicio(ana) == 200
+
+
 def test_so_a_digital_certa_abre(ana, agora):
     cel = ligar(ana)
     ana.post("/api/digital/saiu")

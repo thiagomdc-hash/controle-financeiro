@@ -32,12 +32,15 @@ def _sessao(con, codigo: str):
     return con.execute("SELECT s.*, d.espera FROM sessoes s LEFT JOIN digitais d ON d.id = s.digital_id WHERE s.resumo = ?", (_resumo(codigo),)).fetchone()
 
 
-def trancada(con, codigo: str) -> bool:
+def trancada(con, codigo: str, abrindo: bool = False) -> bool:
     """Passou do tempo fora do app? Se não passou, anota que a pessoa continua nele."""
     s, agora = _sessao(con, codigo), _agora()
     if not s or not s["digital_id"]:
         return False
     espera = s["espera"] * 60
+    if abrindo and not espera:  # "sempre que eu abrir" não depende do aviso de saída, que pode não chegar
+        con.execute("UPDATE sessoes SET saiu_em = ? WHERE resumo = ?", (agora, s["resumo"]))
+        return True
     if s["visto_em"] is None or agora - s["visto_em"] > espera + FOLGA or (s["saiu_em"] is not None and agora - s["saiu_em"] >= espera):
         return True
     if s["saiu_em"] is not None or agora - s["visto_em"] >= 10:

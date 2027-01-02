@@ -84,6 +84,19 @@ def test_abrir_o_app_do_zero_pede_antes_de_mostrar(celular):
     expect(p.locator("main")).to_contain_text("10.000")
 
 
+def test_abrir_pede_mesmo_sem_o_aviso_de_saida(celular):
+    p = celular
+    ligar(p)
+    p.get_by_label("Pedir de novo").select_option(label="Sempre que eu abrir")
+    expect(aviso(p)).to_contain_text("Mudança salva")
+    p.digital(False)
+    p.evaluate("(() => { const f = window.fetch; window.fetch = (u, o) => (String(u).endsWith('digital/saiu') ? Promise.reject(new Error()) : f(u, o)); })()")
+    p.goto("about:blank")
+    p.goto("/#hoje")
+    expect(tranca(p)).to_be_visible()
+    assert "10.000" not in p.locator("body").inner_text()
+
+
 def test_o_que_estava_digitando_continua(celular):
     p = celular
     ligar(p)

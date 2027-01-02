@@ -1012,7 +1012,7 @@ def _exigir_login(config: Config, sessao: str, erro):
             def verificar():
                 with closing(conectar(config.banco)) as con:
                     u = login.quem_e(con, config, request.cookies.get(sessao))
-                    return u, bool(u) and request.url.path not in digital.LIVRES and digital.trancada(con, request.cookies[sessao])
+                    return u, bool(u) and request.url.path not in digital.LIVRES and digital.trancada(con, request.cookies[sessao], "abrindo" in request.query_params)
             u, trancada = await asyncio.to_thread(verificar)
             if not u:
                 return erro("Entre de novo para continuar.", 401)

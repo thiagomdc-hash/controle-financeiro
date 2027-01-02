@@ -28,10 +28,12 @@ async function lerPendentes() {
   estado.pendentes = await fila.listar().catch(() => []);
 }
 
+let abrindo = true; // até o servidor responder pela primeira vez: é o que faz "Sempre que eu abrir" pedir a digital
 export async function carregar() {
   await lerPendentes();
   try {
-    const d = await api("GET", "inicio");
+    const d = await api("GET", abrindo ? "inicio?abrindo=1" : "inicio");
+    abrindo = false;
     if (quem && quem !== d.usuario.id) return recomecar();
     quem = d.usuario.id;
     Object.assign(estado, { situacao: "pronto", semRede: false, usuario: d.usuario, hoje: d.hoje, contas: d.contas, categorias: d.categorias,
@@ -47,6 +49,7 @@ export async function carregar() {
       cartoes: cartoesAtivos().map(({ id, nome, vence, melhor, conta_id }) => ({ id, nome, vence, melhor, conta_id })),
     }).catch(() => {});
   } catch (e) {
+    if (e.status) abrindo = false;
     if (e.status === 412) return recomecar();
     if (e.status === 423) return; // trancado: a tela fica como está, por baixo do pedido da digital
     if (e.status === 401) { // o que falta enviar continua guardado; os nomes de contas e pessoas, não
