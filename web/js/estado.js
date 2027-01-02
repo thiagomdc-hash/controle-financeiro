@@ -28,7 +28,15 @@ async function lerPendentes() {
   estado.pendentes = await fila.listar().catch(() => []);
 }
 
-let abrindo = true; // até o servidor responder pela primeira vez: é o que faz "Sempre que eu abrir" pedir a digital
+/** A página só se recarregou, com o app aberto e destrancado? A marca é de digital.js, vale 15 segundos e uma vez. */
+function soAtualizou() {
+  try {
+    const passou = Date.now() - Number(sessionStorage.getItem("recarregou"));
+    sessionStorage.removeItem("recarregou");
+    return performance.getEntriesByType("navigation")[0]?.type === "reload" && passou >= 0 && passou < 15000; // sair para outra página e voltar não conta
+  } catch { return false; }
+}
+let abrindo = !soAtualizou(); // até o servidor responder pela primeira vez: é o que faz "Sempre que eu abrir" pedir a digital
 export async function carregar() {
   await lerPendentes();
   try {

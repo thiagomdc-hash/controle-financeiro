@@ -160,3 +160,45 @@ def test_no_computador_nao_oferece_mas_desliga_a_do_celular(celular, chrome, ser
     expect(aviso(m)).to_contain_text("Digital desligada")
     expect(m.get_by_role("heading", name="Digital para entrar")).to_have_count(0)
     c.close()
+
+
+def sempre(p):
+    ligar(p)
+    p.get_by_label("Pedir de novo").select_option(label="Sempre que eu abrir")
+    expect(aviso(p)).to_contain_text("Mudança salva")
+    p.digital(False)  # se pedir, fica trancado e o teste vê
+
+
+def test_atualizar_nao_e_sair(celular):
+    """O ícone de atualizar e o recarregar do navegador não pedem a digital de novo."""
+    p = celular
+    sempre(p)
+    p.get_by_role("button", name="Atualizar a página").click()
+    expect(aviso(p)).to_contain_text("Atualizado")
+    p.wait_for_timeout(500)
+    expect(tranca(p)).to_have_count(0)
+    p.reload()
+    expect(p.locator("main")).to_contain_text("Este celular")
+    p.wait_for_timeout(500)
+    expect(tranca(p)).to_have_count(0)
+    sair_e_voltar(p)  # sair de verdade continua pedindo
+    expect(tranca(p)).to_be_visible()
+
+
+def test_recarregar_trancado_continua_trancado(celular):
+    p = celular
+    sempre(p)
+    sair_e_voltar(p)
+    expect(tranca(p).get_by_role("alert")).to_be_visible()
+    p.reload()
+    expect(tranca(p)).to_be_visible()
+    assert p.evaluate("fetch('/api/inicio').then(r => r.status)") == 423
+
+
+def test_recarga_antiga_nao_vale(celular):
+    """A marca de que foi só uma atualização vale por poucos segundos."""
+    p = celular
+    sempre(p)
+    p.add_init_script("{ const n = Date.now; Date.now = () => n() + 60000; }")
+    p.reload()
+    expect(tranca(p)).to_be_visible()

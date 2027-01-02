@@ -76,17 +76,24 @@ async function tentar() {
 
 // ---------- sair e voltar ----------
 
-let saiuEm = 0;
+let saiuEm = 0, recarregando = false;
+/** Atualizar o app não é sair dele. Trancado ou em segundo plano, não vale: recarregar não pode pular a digital. */
+export function aoRecarregar() {
+  if (!estado.digital?.ligada || tranca || document.hidden) return;
+  try { sessionStorage.setItem("recarregou", Date.now()); recarregando = true; } catch { /* sem armazenamento, pede a digital */ }
+}
 /** Esconde a tela, para os valores não ficarem na lista de apps abertos, e avisa o servidor. */
 export function aoSair() {
   if (!estado.digital?.ligada) return;
   saiuEm = Date.now();
   document.documentElement.classList.add("fora-do-app");
+  if (recarregando && !estado.digital.espera) return; // se era para fechar, a próxima abertura tranca sozinha
   fetch("/api/digital/saiu", { method: "POST", keepalive: true }).catch(() => {});
 }
 export function aoVoltar() {
   if (tranca || (estado.digital?.ligada && saiuEm && Date.now() - saiuEm >= estado.digital.espera * 60000)) trancar();
   saiuEm = 0;
+  recarregando = false;
   document.documentElement.classList.remove("fora-do-app");
 }
 /** Com o app aberto e parado, o tempo de espera não corre. */

@@ -1,5 +1,5 @@
 // Ponto de partida: cabeçalho, troca de tela e avisos do navegador.
-import { aoDestrancar, aoSair, aoVoltar, darSinal, trancar } from "./digital.js";
+import { aoDestrancar, aoRecarregar, aoSair, aoVoltar, darSinal, trancar } from "./digital.js";
 import { aoMudar, carregar, estado, meusPendentes, podeMudar, sincronizar } from "./estado.js";
 import { devolverFoco, janelaLancamento } from "./janelas.js";
 import { investimentos } from "./investimentos.js";
@@ -104,6 +104,7 @@ addEventListener("online", acordar);
 addEventListener("offline", () => { estado.semRede = true; desenhar(); });
 aoDestrancar(acordar);
 addEventListener("trancar", trancar);
+addEventListener("pagehide", aoRecarregar); // vem antes do aviso de que a tela sumiu
 document.addEventListener("visibilitychange", () => { if (document.hidden) return aoSair(); aoVoltar(); acordar(); });
 setInterval(() => {
   if (!document.hidden) darSinal();
