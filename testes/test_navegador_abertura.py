@@ -142,7 +142,7 @@ def test_editar_e_ajustar_na_pagina_unica(pagina):
     j.get_by_label("Agência").fill("0001")
     j.get_by_role("button", name="Salvar").click()
     linha = p.locator(".mc").filter(has_text="Azul da casa")
-    expect(linha).to_contain_text("Agência 0001")
+    expect(linha).to_contain_text("Ag. 0001")
     p.get_by_role("button", name="Esconder os valores").click()
     expect(linha).not_to_contain_text("0001")
     p.get_by_role("button", name="Esconder os valores").click()

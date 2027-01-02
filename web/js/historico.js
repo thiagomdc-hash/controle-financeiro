@@ -1,6 +1,6 @@
 // Contas e histórico de saldos numa página só: os meses no alto, e quanto havia em cada conta na abertura do mês, no começo do dia 1º.
-import { contaEmTexto, contaNaTela, marcasDe, marcasDoApp, quemE } from "./banco.js";
-import { ativaEm, cadastro, janelaFicha } from "./cadastro.js";
+import { bancoDe, carregarBancos, contaEmTexto, contaNaTela, logo, marcasDe, marcasDoApp, quemE, seloDaConta, tituloDaConta } from "./banco.js";
+import { abaixoDoNome, ativaEm, cadastro, janelaFicha } from "./cadastro.js";
 import { carregar, contasAtivas, ehDono, estado, podeMudar } from "./estado.js";
 import { campo, janela, janelaDetalhes, janelaIncluirConta } from "./janelas.js";
 import { titulares as listaDeTitulares } from "./titulares.js";
@@ -417,24 +417,25 @@ function colunas(m, lugares) {
 // ---------- as contas do mês escolhido ----------
 
 function contasDoMes(m) {
+  carregarBancos(redesenhar);
   const duas = parte === "tudo", lista = bancosDaAba().filter((b) => doBanco(b, m)).sort((a, b) => doBanco(b, m) - doBanco(a, m));
   // conta do app sem saldo em nenhuma das partes: fica à mão para editar
   const semSaldo = [...new Set(contasAtivas().map((c) => c.banco))].filter((b) => b && ativaNo(b, m) && !DUAS.some((p) => saldoDe(b, p, m)));
   const deHoje = m === dados.meses.filter((x) => x <= estado.hoje.slice(0, 7)).at(-1);
   const celulas = (valores, classe = "") => [duas && valores.map((v) => h("span", { class: "n pc" }, num(v))), h("span", { class: `n tot ${classe}` }, num(somar(valores)))];
   const uma = (b) => {
-    const c = contaDe(b), quem = c ?? dados.bancos[b] ?? {}, no = quem.agencia && !valoresEscondidos() && `Agência ${quem.agencia}`, valores = partesDaAba().map((p) => saldoDe(b, p, m));
+    const c = contaDe(b), ficha = { ...fichaNaTela(b), nome: apelido(b), semBanco: c?.tipo === "carteira" }, valores = partesDaAba().map((p) => saldoDe(b, p, m));
     const deAgora = somar(partesDaAba().map((p) => contaDe(b, p)?.saldo ?? saldoDe(b, p, m))) ?? 0, agora = deHoje && c && deAgora !== (somar(valores) ?? 0);
-    return h("div", { class: `mc${duas ? "" : " um"}` },
-      h("button", { class: "quem", "data-foco": `so-${encodeURIComponent(b)}`, "aria-label": apelido(b), "aria-pressed": String(banco === b), onclick: () => { banco = banco === b ? "" : b; redesenhar(); } }, h("b", {}, naTela(b)),
-        h("small", {}, no && h("span", {}, no), duas && partesDaAba().filter((p) => saldoDe(b, p, m)).map((p) => h("span", { class: "cel" }, `${PARTES[p]} ${num(saldoDe(b, p, m))}`)),
-          duas && !no && h("span", { class: "pc" }, partesDaAba().filter((p) => saldoDe(b, p, m)).map((p) => PARTES[p]).join(" e ")), agora && h("span", {}, `Agora: ${brl(deAgora)}`), !ativaNo(b, m) && h("span", {}, "Inativa"))),
-      celulas(valores), h("button", { class: "link", "data-foco": `editar-${encodeURIComponent(b)}`, "aria-label": `Editar: ${apelido(b)}`, onclick: () => janelaFicha(itemDe(b), acoesDaFicha()) }, "Editar"));
+    return h("div", { class: `mc${duas ? "" : " um"}` }, logo(bancoDe(ficha), ficha.nome, dados.imagens),
+      h("button", { class: "quem", "data-foco": `so-${encodeURIComponent(b)}`, "aria-label": apelido(b), "aria-pressed": String(banco === b), onclick: () => { banco = banco === b ? "" : b; redesenhar(); } }, h("b", {}, tituloDaConta(ficha)),
+        h("small", {}, h("span", {}, abaixoDoNome(ficha)), duas && partesDaAba().filter((p) => saldoDe(b, p, m)).map((p) => h("span", { class: "cel" }, `${PARTES[p]} ${num(saldoDe(b, p, m))}`)),
+          agora && h("span", {}, `Agora: ${brl(deAgora)}`), !ativaNo(b, m) && h("span", {}, "Inativa"))),
+      h("span", { class: "dono-m" }, seloDaConta(fichaNaTela(b))), celulas(valores), h("button", { class: "link", "data-foco": `editar-${encodeURIComponent(b)}`, "aria-label": `Editar: ${apelido(b)}`, onclick: () => janelaFicha(itemDe(b), acoesDaFicha()) }, "Editar"));
   };
   return [
     h("header", {}, h("h3", {}, `Contas em ${porExtenso(m)}`)),
-    duas && h("div", { class: "mct titulos pc", "aria-hidden": "true" }, ["Em R$", "Conta corrente", "Investimentos", "Total", ""].map((t, i) => h("span", { class: i && "n" }, t))),
-    lista.length ? [lista.map(uma), h("div", { class: `mct soma${duas ? "" : " um"}` }, h("span", {}, "Total"), celulas(partesDaAba().map((p) => somar(lista.map((b) => saldoDe(b, p, m))) ?? 0)), h("span"))]
+    duas && h("div", { class: "mct titulos pc", "aria-hidden": "true" }, ["", "Conta", "Titular", "Conta corrente", "Investimentos", "Total", ""].map((t, i) => h("span", { class: i > 2 && "n" }, t))),
+    lista.length ? [lista.map(uma), h("div", { class: `mct soma${duas ? "" : " um"}` }, h("span", { class: "ate-dono" }, "Total"), celulas(partesDaAba().map((p) => somar(lista.map((b) => saldoDe(b, p, m))) ?? 0)), h("span"))]
       : vazio(temRegistro(m) ? "Nenhuma conta com saldo neste mês." : "Mês sem registro."),
     acaoDoMes(m),
     semSaldo.length > 0 && [h("header", {}, h("h3", {}, "Sem saldo neste mês")), semSaldo.map(uma)],

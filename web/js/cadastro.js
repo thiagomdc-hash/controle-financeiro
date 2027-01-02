@@ -10,6 +10,9 @@ import { api, avisar, brl, ddmm, h, maiuscula, nomeDoMes, plural, somarMes } fro
 let situacao = "ativas", titular = "";
 /** Abre a lista só com as contas de uma pessoa. */
 export const filtrarPorTitular = (quem) => { titular = quem; situacao = "todas"; };
+/** O que vem embaixo do nome: agência e conta, N/A ou o que falta preencher. */
+export const abaixoDoNome = (i) => { const falta = (t) => h("span", { class: "falta" }, t);
+  return i.semBanco ? falta("Sem agência") : semDadosDe(i) ? h("span", { title: "Não se aplica: esta conta não tem agência nem número" }, "N/A") : dadosDoBanco(i) || falta("Agência e conta a preencher"); };
 const redesenhar = () => dispatchEvent(new Event("redesenhar"));
 const dia = (iso) => `${ddmm(iso)}/${iso.slice(0, 4)}`;
 
@@ -38,7 +41,7 @@ export function cadastro(itens, acoes) {
   };
   const falta = (texto) => h("span", { class: "falta" }, texto);
   const linha = (i) => h("div", { class: "cad" }, logo(bancoDe(i), i.nome, acoes.imagens),
-    h("span", { class: "quem-e" }, h("b", {}, tituloDaConta(i)), h("span", { class: "ban" }, i.semBanco ? falta("Sem agência") : semDadosDe(i) ? h("span", { title: "Não se aplica: esta conta não tem agência nem número" }, "N/A") : dadosDoBanco(i) || falta("Agência e conta a preencher")),
+    h("span", { class: "quem-e" }, h("b", {}, tituloDaConta(i)), h("span", { class: "ban" }, abaixoDoNome(i)),
       i.banco && i.banco !== tituloDaConta(i) && h("small", {}, `Na planilha: ${i.banco}`)),
     h("span", { class: "tit" }, quemE(i) ? [selo(marcas[quemE(i)], "mini"), quemE(i)] : falta("Titular a preencher")),
     h("span", { class: `sit${ativa(i) ? "" : " parou"}` }, textoDaSituacao(i), h("small", {}, `${i.banco ? "No histórico" : "No app"} desde ${nomeDoMes(i.inicio.slice(0, 7)).slice(0, 3)}/${i.inicio.slice(0, 4)}`)),

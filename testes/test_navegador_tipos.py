@@ -123,7 +123,7 @@ def test_transferir_em_conta_da_planilha(cadastro):
     assert tipos(p, 0)[1] == ["Investimento", R + "50.400,00"] and tipos(p, 1) == [["Conta corrente", R + "900,00"]]
     p.get_by_role("button", name="Voltar").click()
     expect(p.locator("main .hero")).to_have_text("R$53.000,00")  # a abertura informada não muda
-    expect(p.locator(".mc").filter(has_text="Itaú A")).to_contain_text(f"Agora: {R}52.100,00")
+    expect(p.locator(".mc").filter(has_text="Itaú").filter(has=p.get_by_role("img", name="Titular: Ana"))).to_contain_text(f"Agora: {R}52.100,00")
     cabe(p)
     p.goto("/#hoje")
     expect(p.get_by_role("link", name="Escolher o que entra em Hoje")).to_be_visible()

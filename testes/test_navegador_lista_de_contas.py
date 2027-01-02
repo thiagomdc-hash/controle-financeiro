@@ -57,3 +57,45 @@ def test_agencia_e_numero_somem_com_o_olho(contas):
     expect(p.locator(".conta-l").first).to_be_visible()
     for texto in ("12345-6", "55443-2", "0001", "1.200,50"):
         expect(p.locator(".lista-l").get_by_text(texto)).to_have_count(0)
+
+
+@pytest.mark.parametrize("largura", [320, 390, 820, 1100, 1280])
+def test_contas_do_mes_no_padrao_do_cadastro(contas, servidor, largura):
+    p = contas
+    mes = p.evaluate("fetch('/api/inicio').then(r => r.json())")["hoje"][:7]
+    with httpx.Client(base_url=servidor, cookies={x["name"]: x["value"] for x in p.context.cookies()}, headers={"Origin": servidor}) as s:
+        r = s.put(f"/api/historico/abertura/{mes}", json=dict(saldos=[dict(banco=b, parte=q, saldo=v) for b, q, v in (("Mercado Pago | Ana", "corrente", 500000), ("Mercado Pago | Ana", "investimento", 9000000), ("Inter | Bruno", "corrente", 33447), ("Corretora Zeta", "investimento", 28945))]))
+        assert r.status_code == 200, r.text
+    p.set_viewport_size(dict(width=largura, height=844))
+    p.reload()
+    linhas = p.locator(".mc")
+    expect(linhas).to_have_count(3)
+    mp = linhas.first
+    expect(mp.locator("img.logo")).to_be_visible()  # o ícone do banco, como no cadastro
+    expect(linhas.nth(2).locator(".logo.letra")).to_be_visible()  # sem banco conhecido, a letra
+    expect(mp.locator("b").first).to_have_text("Mercado Pago")  # o marcador saiu do meio do texto
+    expect(mp.get_by_role("img", name="Titular: Ana")).to_be_visible()
+    if largura >= 1100:
+        expect(linhas.nth(1)).to_contain_text("Agência e conta a preencher")
+    altos = p.locator(".mc").evaluate_all("es => es.map(e => e.offsetHeight)")
+    assert max(altos) <= (84 if largura == 320 else 74), altos  # o nome não pode virar uma letra por linha
+    mp.get_by_role("button", name=re.compile("^Editar: ")).click()
+    j = p.get_by_role("dialog")
+    j.get_by_label("Agência").fill("0001")
+    j.get_by_label("Número da conta").fill("12345-6")
+    j.get_by_role("button", name="Salvar").click()
+    expect(j).to_have_count(0)
+    expect(mp).to_contain_text("Ag. 0001, conta 12345-6")
+    expect(p.locator("#aviso")).to_be_hidden(timeout=15000)
+    foto(p, f"contas-do-mes-{largura}")
+    recuo = p.locator(".quem").evaluate_all("es => es.map(e => { const s = [...e.querySelectorAll('small > span')].find(x => x.offsetWidth); return Math.round(s.getBoundingClientRect().left - e.querySelector('b').getBoundingClientRect().left); })")
+    assert set(recuo) == {0}, recuo  # a segunda linha começa junto do nome
+    fora = p.locator(".mc .link").evaluate_all("es => es.map(e => Math.round(e.getBoundingClientRect().right - e.closest('.mc').getBoundingClientRect().right))")
+    assert set(fora) == {0}, fora
+    for parte, lado in ((".logo", "left"), (".quem b", "left"), (".selo", "left"), (".tot", "right")):
+        lados = set(p.locator(f".mc {parte}").evaluate_all("(es, lado) => es.map(e => Math.round(e.getBoundingClientRect()[lado]))", lado))
+        assert len(lados) == 1, (parte, lados)
+    assert p.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    p.get_by_role("button", name="Esconder os valores").click()
+    expect(mp).not_to_contain_text("12345-6")
+    expect(mp).not_to_contain_text("0001")

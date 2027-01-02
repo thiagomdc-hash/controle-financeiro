@@ -166,7 +166,7 @@ def test_editar_banco_que_nao_e_conta_do_app(pagina):
     j.get_by_label("Número da conta").fill("77-1")
     j.get_by_role("button", name="Salvar").click()
     linha = p.locator(".mc").filter(has_text="Previdência")
-    expect(linha).to_contain_text("Previdência 77-1")
+    expect(linha).to_contain_text("Conta 77-1")
     expect(p.get_by_role("button", name="Editar: Previdência")).to_be_focused()
     p.get_by_role("button", name="Informar saldo de fevereiro").click()
     expect(p.get_by_label("Previdência, Investimentos")).to_be_visible()
