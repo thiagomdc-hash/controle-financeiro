@@ -86,6 +86,8 @@ export function bancoEscrito(c) {
   const q = semTipo(c), id = bancoDe(q);
   return id ? (nomeDoBanco(id) === id ? q.nome.split(",")[0] : nomeDoBanco(id)) : q.nome.split("|")[0].trim();
 }
+/** Banco e apelido, para as listas em que o marcador e o número têm lugar próprio. */
+export const nomeSemDono = (c) => { const q = semTipo(c); return bancoDe(q) ? tituloDaConta(q) : q.nome.split("|")[0].trim(); };
 export const donoDe = (c) => quemE(semTipo(c));
 /** O número. Sem ele, o apelido, que é o que a pessoa escreveu para diferenciar. */
 export const numeroDe = (c) => { const q = semTipo(c); return (!semDadosDe(q) && q.numero && (valoresEscondidos() ? "••••" : q.numero)) || (bancoDe(q) ? apelidoDe(q) : ""); };

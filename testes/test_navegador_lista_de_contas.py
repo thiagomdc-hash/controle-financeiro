@@ -64,15 +64,16 @@ def test_contas_do_mes_no_padrao_do_cadastro(contas, servidor, largura):
     p = contas
     mes = p.evaluate("fetch('/api/inicio').then(r => r.json())")["hoje"][:7]
     with httpx.Client(base_url=servidor, cookies={x["name"]: x["value"] for x in p.context.cookies()}, headers={"Origin": servidor}) as s:
-        r = s.put(f"/api/historico/abertura/{mes}", json=dict(saldos=[dict(banco=b, parte=q, saldo=v) for b, q, v in (("Mercado Pago | Ana", "corrente", 500000), ("Mercado Pago | Ana", "investimento", 9000000), ("Inter | Bruno", "corrente", 33447), ("Corretora Zeta", "investimento", 28945))]))
+        r = s.put(f"/api/historico/abertura/{mes}", json=dict(saldos=[dict(banco=b, parte=q, saldo=v) for b, q, v in (("Mercado Pago | Ana", "corrente", 500000), ("Mercado Pago | Ana", "investimento", 9000000), ("Inter | Bruno", "corrente", 33447), ("Corretora Zeta", "investimento", 28945), ("Casa Beta | Ana", "corrente", 100))]))
         assert r.status_code == 200, r.text
     p.set_viewport_size(dict(width=largura, height=844))
     p.reload()
     linhas = p.locator(".mc")
-    expect(linhas).to_have_count(3)
+    expect(linhas).to_have_count(4)
     mp = linhas.first
     expect(mp.locator("img.logo")).to_be_visible()  # o ícone do banco, como no cadastro
     expect(linhas.nth(2).locator(".logo.letra")).to_be_visible()  # sem banco conhecido, a letra
+    expect(linhas.nth(3).locator("b").first).to_have_text("Casa Beta")  # sem banco conhecido, o dono também não vem escrito
     expect(mp.locator("b").first).to_have_text("Mercado Pago")  # o marcador saiu do meio do texto
     expect(mp.get_by_role("img", name="Titular: Ana")).to_be_visible()
     if largura >= 1100:
@@ -99,3 +100,36 @@ def test_contas_do_mes_no_padrao_do_cadastro(contas, servidor, largura):
     p.get_by_role("button", name="Esconder os valores").click()
     expect(mp).not_to_contain_text("12345-6")
     expect(mp).not_to_contain_text("0001")
+
+
+@pytest.mark.parametrize("largura", [320, 390, 820, 1100, 1280])
+def test_contas_de_hoje_no_padrao_do_cadastro(contas, servidor, largura):
+    p = contas
+    with httpx.Client(base_url=servidor, cookies={x["name"]: x["value"] for x in p.context.cookies()}, headers={"Origin": servidor}) as s:
+        r = s.post("/api/cadastros", json=dict(nome="Carteira", instituicao="", apelido="", titular="Ana", agencia="", numero="", sem_dados=True, data_inicial="2026-12-01", tipos=[dict(tipo="carteira", saldo=36000)]))
+        assert r.status_code == 200, r.text
+    p.set_viewport_size(dict(width=largura, height=844))
+    p.goto("/#hoje")
+    p.reload()
+    linhas = p.locator(".conta-s")
+    expect(linhas).to_have_count(4)
+    p.locator("details:has(.saldos) > summary").click()
+    itau = linhas.first
+    expect(itau.locator("b").first).to_have_text("Itaú")  # o marcador e o número saíram do nome
+    expect(itau).to_contain_text("Ag. 0001, conta 12345-6")
+    expect(itau.get_by_role("img", name="Titular: Ana")).to_be_visible()
+    if largura >= 1100:
+        expect(linhas.nth(1)).to_contain_text("Agência e conta a preencher")
+    carteira = linhas.filter(has_text="Carteira")
+    expect(carteira).to_contain_text("Dinheiro em espécie")
+    expect(carteira).not_to_contain_text("N/A")
+    foto(p, f"contas-de-hoje-{largura}")
+    for parte, lado in ((".logo", "left"), (".nome-s b", "left"), (".selo", "left"), (".valor-s", "right")):
+        lados = set(p.locator(f".conta-s {parte}").evaluate_all("(es, lado) => es.map(e => Math.round(e.getBoundingClientRect()[lado]))", lado))
+        assert len(lados) == 1, (parte, lados)
+    altos = linhas.evaluate_all("es => es.map(e => e.offsetHeight)")
+    assert max(altos) <= (110 if largura == 320 else 92), altos
+    assert p.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    p.get_by_role("button", name="Esconder os valores").click()
+    expect(itau).not_to_contain_text("12345-6")
+    expect(itau).not_to_contain_text("0001")

@@ -156,9 +156,10 @@ def test_a_conta_aparece_com_banco_marcador_e_numero(casa):
     enviar(p, "lancamentos", dict(tipo="gasto", conta_id=ana, valor=1000, data=d["hoje"], descricao="Padaria", pedido="pedido-padaria"))
     p.reload()
     abrir(p, "Saldos e contas")
-    nomes = p.locator(".conta-s b .chama")
-    assert nomes.all_inner_texts() == ["Itaú A 12345-6", "Itaú B", "Nubank A"]
-    expect(nomes.first.get_by_role("img", name="Titular: Ana")).to_be_visible()
+    nomes = p.locator(".conta-s .nome-s b")  # nas listas, o marcador e o número têm lugar próprio
+    assert nomes.all_inner_texts() == ["Itaú", "Itaú", "Nubank"]
+    assert p.locator(".conta-s .selo").all_inner_texts() == ["A", "B", "A"]
+    expect(p.locator(".conta-s").first.get_by_role("img", name="Titular: Ana")).to_be_visible()
     medir(p, "marca-hoje")
     for tela in ("hoje", "lancamentos", "contas", "investimentos"):
         p.goto(f"/#{tela}")
