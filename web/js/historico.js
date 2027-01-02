@@ -1,10 +1,10 @@
 // Contas e histórico de saldos numa página só: os meses no alto, e quanto havia em cada conta na abertura do mês, no começo do dia 1º.
-import { marcasDe, quemE } from "./banco.js";
+import { contaEmTexto, contaNaTela, marcasDe, marcasDoApp, quemE } from "./banco.js";
 import { ativaEm, cadastro, janelaFicha } from "./cadastro.js";
-import { carregar, contasAtivas, estado } from "./estado.js";
+import { carregar, contasAtivas, ehDono, estado, podeMudar } from "./estado.js";
 import { campo, janela, janelaDetalhes, janelaIncluirConta } from "./janelas.js";
 import { titulares as listaDeTitulares } from "./titulares.js";
-import { contas as soContas, dadosDoBanco, faixa, foraDoHistorico, vazio } from "./telas.js";
+import { contas as soContas, faixa, foraDoHistorico, vazio } from "./telas.js";
 import { curva } from "./curva.js";
 import { emOrdem, janelaTransferir, tiposDoApp } from "./tipos.js";
 import { $, api, avisar, brl, h, icone, maiuscula, nomeDoMes, partes, plural, somarMes, valoresEscondidos } from "./util.js";
@@ -55,6 +55,9 @@ const fichaDe = (b) => contaDe(b) ?? dados.bancos[b] ?? { nome: b, agencia: "", 
 /** Na abertura daquele mês, a conta ainda estava ativa? */
 const ativaNo = (b, m) => ativaEm(fichaDe(b).mudancas, `${m}-01`);
 /** O nome que a pessoa deu. Na planilha, o banco continua com o dele. */
+/** Nas telas, a conta aparece com banco, marcador e número. O `apelido` segue no leitor de tela e nas buscas. */
+const fichaNaTela = (b) => contaDe(b) ?? { ...fichaDe(b), banco: b };
+const naTela = (b) => contaNaTela(fichaNaTela(b)), emTexto = (b) => contaEmTexto(fichaNaTela(b));
 const apelido = (b) => contaDe(b)?.titulo ?? dados.bancos[b]?.nome ?? b;
 const tituloDe = (m) => `${nomeCurto(m)} de ${m.slice(0, 4)}`;
 const porExtenso = (m) => `${nomeDoMes(m)} de ${m.slice(0, 4)}`;
@@ -125,7 +128,7 @@ export function historico() {
   if (estado.semRede && !dados) return so("Sem conexão. Esta tela precisa de internet.");
   if (Date.now() - lido > 60000 && !pedindo && !gravando && passo === "ver" && !estado.semRede) buscar();
   if (!dados) return so(erro || "Abrindo.");
-  if (!dados.meses.length && ["ver", "tabela"].includes(passo)) return enviar();
+  if (!dados.meses.length && ["ver", "tabela"].includes(passo)) return podeMudar() ? enviar() : [faixa("Histórico de saldos", null, h("div", { class: "options" }, verContas())), h("div", { class: "largo" }, vazio("Nenhum saldo no histórico ainda."))];
   return { ver, meses, enviar, conferir, tabela, digitar, cadastradas, titulares: pessoasDaCasa }[passo]();
 }
 
@@ -220,7 +223,7 @@ function resumoDoMes() {
   return [
     h("dl", { class: "stats" }, linha("Conta corrente", brl(c)), linha("Investimentos", brl(i)), linha("Patrimônio", brl(c + i))),
     estimado(mes) && atencao("Os campos vazios continuam com o valor estimado."),
-    v.length > 0 && atencao(`Sem preencher: ${[...new Set(v.map(([b]) => apelido(b)))].join(", ")}. Um campo vazio fica sem registro e não entra na soma.`),
+    v.length > 0 && atencao(`Sem preencher: ${[...new Set(v.map(([b]) => emTexto(b)))].join(", ")}. Um campo vazio fica sem registro e não entra na soma.`),
     alerta(),
     h("div", { class: "acoes" }, principal(n ? `Gravar ${plural(n, "saldo", "saldos")}` : "Nada para gravar", "gravar-mes", gravarMes, !n || gravando),
       v.length > 0 && botao("Repetir o saldo anterior nos vazios", "repetir", () => { for (const [b, p] of v) escrever(b, p, escrito(guardado(b, p, a))); redesenhar(); focar("gravar-mes"); })),
@@ -244,7 +247,7 @@ function digitar() {
       h("label", { class: "field curto" }, "Abertura do mês", h("select", { "data-foco": "mes", onchange: (e) => abrirMes(e.target.value) },
         mesesParaDigitar().map((m) => h("option", { value: m, selected: m === mes }, `${maiuscula(porExtenso(m))}${situacao(m)}`)))),
       h("p", { class: "apoio" }, "É o saldo no começo do dia 1º, igual ao do fim do mês anterior."),
-      bancosDoMes().length ? h("ul", { class: "digitar" }, bancosDoMes().map((b) => h("li", {}, h("b", {}, apelido(b)), h("div", { class: "par" }, DUAS.map((p) => caixa(b, p))))))
+      bancosDoMes().length ? h("ul", { class: "digitar" }, bancosDoMes().map((b) => h("li", {}, h("b", {}, naTela(b)), h("div", { class: "par" }, DUAS.map((p) => caixa(b, p))))))
         : h("p", { class: "apoio nota" }, "Adicione o primeiro banco para digitar o saldo dele."),
       h("div", { class: "acoes embaixo" }, h("div", { class: "curto" }, campo("Outro banco", nomeNovo)), botao("Adicionar", "adicionar", adicionar)),
       resultado),
@@ -288,7 +291,7 @@ function tabela() {
     faixa("Tabela de saldos", plural(tudo.length, "linha", "linhas"), volta("Voltar", "ver")),
     h("div", { class: "largo historico" },
       h("div", { class: "rolavel", tabindex: "0", role: "region", "aria-label": "Tabela de saldos" }, h("table", {}, h("thead", {}, h("tr", {}, ["Mês", "Banco", "Parte", "Saldo", "Origem"].map((t) => h("th", { scope: "col" }, t)))),
-        h("tbody", {}, tudo.slice(de, de + LINHAS).map(([m, b, p, r]) => h("tr", {}, h("td", {}, mesAno(m)), h("td", {}, apelido(b)), h("td", {}, PARTES[p]), h("td", {}, num(r.saldo)), h("td", {}, nomes[r.origem])))))),
+        h("tbody", {}, tudo.slice(de, de + LINHAS).map(([m, b, p, r]) => h("tr", {}, h("td", {}, mesAno(m)), h("td", {}, naTela(b)), h("td", {}, PARTES[p]), h("td", {}, num(r.saldo)), h("td", {}, nomes[r.origem])))))),
       h("div", { class: "acoes" }, botao("Anteriores", "anteriores", () => { pagina--; redesenhar(); }, { disabled: !pagina }), botao("Próximas", "proximas", () => { pagina++; redesenhar(); }, { disabled: de + LINHAS >= tudo.length }),
         h("span", { class: "apoio" }, `${de + 1} a ${Math.min(de + LINHAS, tudo.length)}`))),
   ];
@@ -301,7 +304,7 @@ const acaoDoMes = (m) => (origem(m).estimado
   : botao("Corrigir este mês", "corrigir", () => abrirMes(m)));
 
 function janelaApagar() {
-  janela({ titulo: "Apagar o histórico", campos: h("p", { class: "nota" }, "Todos os saldos mensais saem do app, inclusive os que você digitou. Não dá para desfazer. As contas ficam com o saldo de agora, e os lançamentos não mudam."),
+  janela({ titulo: "Apagar o histórico", campos: h("p", { class: "nota" }, "Todos os saldos mensais saem do app, inclusive os que você digitou. Não dá para desfazer. As contas ficam com o saldo de agora. O nome e os dados delas continuam guardados, e os lançamentos não mudam."),
     excluir: { rotulo: "Apagar", acao: async () => { receber(await api("DELETE", "historico")); rascunhos = {}; aberto = vista = null; banco = ""; redesenhar(); await carregar(); avisar("Histórico apagado"); } } });
 }
 
@@ -365,7 +368,7 @@ function ver() {
   const { com, abas } = p, m = mesAberto(lugaresDo(p), p), novo = somarMes(dados.meses.at(-1), 1);
   grafico.append(...h("div", {}, alto(p)).childNodes);
   const resto = [com.length > 0 && numeros(com), principal(`Informar saldo de ${nomeDoMes(novo)}`, "informar", () => abrirMes(novo)),
-    h("div", { class: "acoes" }, botao("Ver a tabela", "tabela", () => { pagina = 0; ir("tabela"); }), botao("Enviar outra planilha", "outra-planilha", () => ir("enviar")), botao("Apagar o histórico", "apagar", janelaApagar))];
+    h("div", { class: "acoes" }, botao("Ver a tabela", "tabela", () => { pagina = 0; ir("tabela"); }), botao("Enviar outra planilha", "outra-planilha", () => ir("enviar")), ehDono() && botao("Apagar o histórico", "apagar", janelaApagar))];
   return [
     faixa("Contas", maiuscula(porExtenso(m)), h("div", { class: "options" },
       !pequena.matches && h("button", { "data-foco": "meses", onclick: () => { banco = ""; ir("meses"); } }, "Mês a mês"),
@@ -401,7 +404,7 @@ function colunas(m, lugares) {
   const altura = (c) => ({ "--h": Math.max(0, c) / teto }), mudou = mudanca(m), { texto } = origem(m);
   return [
     h("div", { class: "mes-aberto" }, grande(saldoDoMes(m)),
-      h("p", { class: "apoio" }, `${banco ? `${apelido(banco)}. ` : ""}Abertura de ${porExtenso(m)}${texto === "Da planilha" ? "" : `. ${texto}`}`),
+      h("p", { class: "apoio" }, banco && [naTela(banco), ". "], `Abertura de ${porExtenso(m)}${texto === "Da planilha" ? "" : `. ${texto}`}`),
       mudou !== null && h("p", { class: "apoio" }, mudou ? `${mudou > 0 ? "▲" : "▼"} ${num(Math.abs(mudou))} desde o mês anterior` : "Sem mudança desde o mês anterior"), todas()),
     h("div", { class: `pes${lugares.length > 12 ? " muitas" : ""}`, role: "group", "aria-label": porAno ? "Último saldo de cada ano" : "Saldo na abertura de cada mês" }, lugares.map(([letra, nome, x], i) => [(lugares.length - 1 - i) % pula ? "\u00a0" : letra, nome, x]).map(([letra, nome, x]) => x
       ? h("button", { class: origem(x).estimado && "vago", "data-foco": `mes-${x}`, "aria-pressed": String(x === m), "aria-label": `${nome}: ${brl(saldoDoMes(x))}${origem(x).estimado ? ", estimado" : ""}`, onclick: () => { aberto = x; redesenhar(); } },
@@ -420,10 +423,10 @@ function contasDoMes(m) {
   const deHoje = m === dados.meses.filter((x) => x <= estado.hoje.slice(0, 7)).at(-1);
   const celulas = (valores, classe = "") => [duas && valores.map((v) => h("span", { class: "n pc" }, num(v))), h("span", { class: `n tot ${classe}` }, num(somar(valores)))];
   const uma = (b) => {
-    const c = contaDe(b), no = dadosDoBanco(c ?? dados.bancos[b] ?? {}), valores = partesDaAba().map((p) => saldoDe(b, p, m));
+    const c = contaDe(b), quem = c ?? dados.bancos[b] ?? {}, no = quem.agencia && !valoresEscondidos() && `Agência ${quem.agencia}`, valores = partesDaAba().map((p) => saldoDe(b, p, m));
     const deAgora = somar(partesDaAba().map((p) => contaDe(b, p)?.saldo ?? saldoDe(b, p, m))) ?? 0, agora = deHoje && c && deAgora !== (somar(valores) ?? 0);
     return h("div", { class: `mc${duas ? "" : " um"}` },
-      h("button", { class: "quem", "data-foco": `so-${encodeURIComponent(b)}`, "aria-label": apelido(b), "aria-pressed": String(banco === b), onclick: () => { banco = banco === b ? "" : b; redesenhar(); } }, h("b", {}, apelido(b)),
+      h("button", { class: "quem", "data-foco": `so-${encodeURIComponent(b)}`, "aria-label": apelido(b), "aria-pressed": String(banco === b), onclick: () => { banco = banco === b ? "" : b; redesenhar(); } }, h("b", {}, naTela(b)),
         h("small", {}, no && h("span", {}, no), duas && partesDaAba().filter((p) => saldoDe(b, p, m)).map((p) => h("span", { class: "cel" }, `${PARTES[p]} ${num(saldoDe(b, p, m))}`)),
           duas && !no && h("span", { class: "pc" }, partesDaAba().filter((p) => saldoDe(b, p, m)).map((p) => PARTES[p]).join(" e ")), agora && h("span", {}, `Agora: ${brl(deAgora)}`), !ativaNo(b, m) && h("span", {}, "Inativa"))),
       celulas(valores), h("button", { class: "link", "data-foco": `editar-${encodeURIComponent(b)}`, "aria-label": `Editar: ${apelido(b)}`, onclick: () => janelaFicha(itemDe(b), acoesDaFicha()) }, "Editar"));
@@ -459,7 +462,7 @@ function todasAsContas() {
 }
 /** `titulares`: quem tem conta. `pessoas`: também quem foi incluído em Titulares e ainda não tem. */
 function acoesDaFicha(itens = todasAsContas()) {
-  const titulares = [...new Set(itens.map(quemE).filter(Boolean))].sort((a, b) => a.localeCompare(b)), pessoas = [...new Set([...titulares, ...dados.pessoas])], marcas = marcasDe(pessoas, dados.marcas);
+  const titulares = [...new Set(itens.map(quemE).filter(Boolean))].sort((a, b) => a.localeCompare(b)), pessoas = [...new Set([...titulares, ...dados.pessoas])], marcas = marcasDe(pessoas, { ...marcasDoApp(), ...dados.marcas });
   return { titulares, pessoas, marcas, imagens: dados.imagens, sugeridas: Object.fromEntries(pessoas.filter((t) => !dados.marcas[t]).map((t) => [t, marcas[t]])),
     voltar: () => ir("ver"), verPessoas: () => ir("titulares"), incluir: () => janelaIncluirConta(acoesDaFicha()), transferir: (i, tipo) => janelaTransferir(i, receber, tipo), detalhes: (c) => janelaDetalhes(c, receber), receber };
 }
@@ -491,13 +494,13 @@ function umMes(m) {
   const lista = banco ? [] : bancosDaAba().filter((b) => doBanco(b, m)).sort((a, b) => doBanco(b, m) - doBanco(a, m)), mudou = mudanca(m), mais = (c) => (c > 0 && !valoresEscondidos() ? "+" : "") + num(c);
   if (parte !== "tudo") {
     return h("li", { class: "abre" }, h("button", { class: "linha", ...abre }, h("b", {}, titulo), h("span", { class: "valor" }, brl(saldo)), h("small", {}, origem(m).texto)),
-      m === aberto && h("div", { class: "compras" }, h("dl", { class: "stats" }, lista.map((b) => linha(apelido(b), brl(doBanco(b, m)))), mudou !== null && linha("Desde o mês anterior", mais(mudou))), acaoDoMes(m)));
+      m === aberto && h("div", { class: "compras" }, h("dl", { class: "stats" }, lista.map((b) => linha(naTela(b), brl(doBanco(b, m)))), mudou !== null && linha("Desde o mês anterior", mais(mudou))), acaoDoMes(m)));
   }
   const total = (x) => DUAS.map((p) => somar(escolhidos().map((b) => saldoDe(b, p, x))) ?? 0);
   const celulas = (c, escreve = num) => [...c, somar(c)].map((x) => h("span", { class: "n" }, escreve(x)));
   const t = total(m);
   return h("li", { class: "abre" },
     h("button", { class: "lc fecho", "aria-label": `${titulo}, ${origem(m).texto}. Conta corrente ${brl(t[0])}, investimentos ${brl(t[1])}, total ${brl(saldo)}`, ...abre }, h("span", {}, h("b", {}, titulo), h("small", {}, origem(m).texto)), celulas(t)),
-    m === aberto && h("div", { class: "abertos" }, lista.map((b) => h("div", { class: "lc" }, h("span", {}, apelido(b)), celulas(DUAS.map((p) => saldoDe(b, p, m) || null)))),
+    m === aberto && h("div", { class: "abertos" }, lista.map((b) => h("div", { class: "lc" }, h("span", {}, naTela(b)), celulas(DUAS.map((p) => saldoDe(b, p, m) || null)))),
       mudou !== null && h("div", { class: "lc muda" }, h("span", {}, "Desde o mês anterior"), celulas(t.map((c, i) => c - total(somarMes(m, -1))[i]), mais)), acaoDoMes(m)));
 }

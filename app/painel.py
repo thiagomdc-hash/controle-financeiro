@@ -90,18 +90,18 @@ def _dia_a_dia(con, usuario: int) -> int:
     return sum(c["saldo"] for c in regras.listar_contas(con, usuario) if c["dia_a_dia"])
 
 
-def agenda(con, usuario: int, mes: str, conta=None, categoria=None, busca="", cartao=None) -> dict:
+def agenda(con, usuario: int, mes: str, conta: int | list[int] | None = None, categoria=None, busca="", cartao=None) -> dict:
     """O mês dia a dia. O atual traz também o que ficou atrasado de antes. O saldo depois segue todos os previstos, mesmo com filtro, até o mês que vem:
     daí em diante faltam faturas, e a conta enganaria."""
     lidos = lambda mes, **q: regras.listar_lancamentos(con, usuario, mes, conta, categoria, busca, limite=10**6, cartao=cartao, **q)["itens"]
     itens, procura, atual = lidos(mes, cartoes=True), regras.normalizar(busca), mes == datas.hoje().isoformat()[:7]
-    faturas = cartoes.compromissos(con, usuario, mes)
+    faturas, contas = cartoes.compromissos(con, usuario, mes), conta if isinstance(conta, list) else [conta] if conta else []
     if atual:
         itens += [l for l in lidos(None, situacao="previsto") if l["data"][:7] < mes]
         faturas += [f for f in cartoes.compromissos(con, usuario) if f["fatura"] < mes]
     itens = [l | dict(dia=_dia(l)) for l in itens]
     if not categoria:
-        itens += [f for f in faturas if conta in (None, f["conta_id"]) and cartao in (None, f["cartao_id"]) and procura in regras.normalizar(f["descricao"])]
+        itens += [f for f in faturas if (not contas or f["conta_id"] in contas) and cartao in (None, f["cartao_id"]) and procura in regras.normalizar(f["descricao"])]
     chave = lambda l: (l["tipo"] == "fatura", l["cartao_id"] if l["tipo"] == "fatura" else l["id"], l["fatura"])
     depois = {chave(p): p["saldo_apos"] for p in _a_acontecer(con, usuario, _dia_a_dia(con, usuario))} if mes <= cartoes.ate_quando() else {}
     sem_previsao = lambda l: l["situacao"] != "previsto" or l["compra_id"]

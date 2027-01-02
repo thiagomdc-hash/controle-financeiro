@@ -71,7 +71,7 @@ def terminar(config: Config, guardado: str, estado: str, codigo: str) -> dict:
 
 def abrir_sessao(con, config: Config, google_id: str, email: str, nome: str) -> str:
     email = email.lower()
-    if email not in config.emails:
+    if email not in config.emails and not _convite(con, config, email):
         raise LoginRecusado("nao-permitido")
     with gravar(con):
         u = con.execute("SELECT * FROM usuarios WHERE google_id=? OR email=? ORDER BY google_id=? DESC", (google_id, email, google_id)).fetchall()
@@ -88,10 +88,21 @@ def abrir_sessao(con, config: Config, google_id: str, email: str, nome: str) -> 
     return codigo
 
 
+def _convite(con, config: Config, email: str) -> dict | None:
+    """A base de outra pessoa que este e-mail usa. Só vale enquanto a dona dela também pode entrar."""
+    a = con.execute("SELECT a.base_id, a.pode, u.nome, u.email FROM acessos a JOIN usuarios u ON u.id=a.base_id WHERE a.email=?", (email,)).fetchone()
+    return dict(a) if a and a["email"] in config.emails else None
+
+
 def quem_e(con, config: Config, codigo: str | None) -> dict | None:
+    """`id`: a base que a pessoa usa. `eu`: a própria pessoa. `papel`: dono, lanca ou ve."""
     u = codigo and con.execute("SELECT u.id, u.nome, u.email FROM sessoes s JOIN usuarios u ON u.id=s.usuario_id WHERE s.resumo=? AND s.expira_em>?",
                                (_resumo(codigo), int(time.time()))).fetchone()
-    return dict(u) if u and u["email"] in config.emails else None
+    if not u:
+        return None
+    if c := _convite(con, config, u["email"]):
+        return dict(id=c["base_id"], eu=u["id"], nome=u["nome"], email=u["email"], papel=c["pode"], dona=c["nome"])
+    return dict(id=u["id"], eu=u["id"], nome=u["nome"], email=u["email"], papel="dono", dona=u["nome"]) if u["email"] in config.emails else None
 
 
 def fechar_sessao(con, codigo: str) -> None:

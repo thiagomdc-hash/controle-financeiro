@@ -53,7 +53,7 @@ def test_painel_de_saldos_e_contas(pagina):
     expect(s.locator(".evo-s svg")).to_have_attribute("aria-label", f"Patrimônio de {MESES[int(antes(mes, 2)[5:]) - 1]} até agora: de R$ 95 mil para R$ 105 mil")
     expect(contas).to_have_count(2)  # da maior para a menor, e a zerada fica recolhida
     expect(contas.first).to_contain_text("Itaú")
-    expect(contas.first).to_contain_text("Ana")
+    expect(contas.first.get_by_role("img", name="Titular: Ana")).to_be_visible()
     expect(contas.first).to_contain_text("Sem mudança no mês")
     expect(contas.first.locator("img.logo")).to_be_visible()
     for largura in (320, 390, 768, 800, 820, 1024, 1280):

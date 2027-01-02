@@ -20,7 +20,13 @@ def conectar(caminho: Path) -> sqlite3.Connection:
     con.execute("PRAGMA foreign_keys=ON")
     con.execute("PRAGMA journal_mode=WAL")
     con.create_function("normalizar", 1, normalizar, deterministic=True)
+    quem_lanca(con, None)
     return con
+
+
+def quem_lanca(con: sqlite3.Connection, pessoa: int | None) -> None:
+    """Quem está usando esta conexão. Vai junto em cada lançamento novo."""
+    con.create_function("autor", 0, lambda: pessoa)
 
 
 @contextmanager

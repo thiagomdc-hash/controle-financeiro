@@ -1,5 +1,5 @@
 // Quem é a conta: banco com ícone, titular com marcador, apelido, agência e número. Usado nas duas janelas de conta e na lista.
-import { api, h } from "./util.js";
+import { api, h, valoresEscondidos } from "./util.js";
 
 const campo = (rotulo, el) => h("label", { class: "field" }, rotulo, el);
 const limpo = (s) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
@@ -69,6 +69,43 @@ export function marcasDe(titulares, salvas) {
 }
 // O nome da pessoa vem sempre escrito ao lado: a cor e as letras só ajudam a achar
 export const selo = (m, tamanho) => h("i", { class: `selo ${m ? `cor-${m.cor}` : "sem"}${tamanho ? ` ${tamanho}` : ""}`, "aria-hidden": "true" }, m?.letras);
+
+
+// ---------- a conta nas telas: banco, marcador e número ----------
+
+let marcas = {};
+export const marcasDoApp = () => marcas;
+const semTipo = (q) => ({ ...q, nome: q.titulo ?? q.nome }); // o nome completo pode trazer o tipo no fim
+/** Guarda o marcador de todo mundo, para qualquer tela mostrar. */
+export function guardarMarcas(contas, pessoas, salvas) {
+  const donos = [...new Set(contas.map((c) => quemE(semTipo(c))).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  marcas = marcasDe([...new Set([...donos, ...pessoas])], salvas);
+}
+/** O nome do banco. Sem internet não há a lista: vale o começo do nome da conta. */
+export function bancoEscrito(c) {
+  const q = semTipo(c), id = bancoDe(q);
+  return id ? (nomeDoBanco(id) === id ? q.nome.split(",")[0] : nomeDoBanco(id)) : q.nome.split("|")[0].trim();
+}
+export const donoDe = (c) => quemE(semTipo(c));
+/** O número. Sem ele, o apelido, que é o que a pessoa escreveu para diferenciar. */
+export const numeroDe = (c) => { const q = semTipo(c); return (!semDadosDe(q) && q.numero && (valoresEscondidos() ? "••••" : q.numero)) || (bancoDe(q) ? apelidoDe(q) : ""); };
+const letrasDe = (c) => marcas[donoDe(c)]?.letras ?? "";
+export const seloDaConta = (c) => { const dono = donoDe(c), m = marcas[dono]; return m && h("i", { class: `selo cor-${m.cor} mini`, role: "img", "aria-label": `Titular: ${dono}`, title: dono }, m.letras); };
+/** O titular não vem escrito: quem diz é o marcador. O leitor de tela fala o nome. */
+export function contaNaTela(c, tipo = "") {
+  const m = seloDaConta(c), numero = numeroDe(c);
+  return h("span", { class: "chama" }, h("span", {}, bancoEscrito(c)), m && [" ", m], numero && [" ", h("span", {}, numero)], tipo && h("span", { class: "chama-t" }, `: ${tipo}`));
+}
+/** O mesmo, só com texto: avisos e títulos de janela. */
+export const contaEmTexto = (c, tipo = "") => [bancoEscrito(c), letrasDe(c), numeroDe(c)].filter(Boolean).join(" ") + (tipo && `: ${tipo}`);
+/** O campo fechado repete o marcador com a cor. Navegador que não conhece mostra só o texto. */
+export const campoFechado = () => h("button", { type: "button", tabindex: -1 }, h("selectedcontent"));
+/** As contas de um banco num campo de escolha: marcador e número. Se duas ficarem iguais, entra o nome da pessoa. */
+export function opcoesDeConta(contas, depois = () => "") {
+  const texto = (c) => [letrasDe(c), numeroDe(c) || (donoDe(c) ? "Sem número" : contas.length > 1 ? "Sem titular" : "Conta única")].filter(Boolean).join(" "), todos = contas.map(texto);
+  return contas.map((c, k) => { const m = marcas[donoDe(c)], igual = todos.filter((t) => t === todos[k]).length > 1 && donoDe(c);
+    return [m && [h("i", { class: `selo cor-${m.cor} mini`, title: donoDe(c) }, m.letras), " "], todos[k].slice(m ? m.letras.length + 1 : 0) + (igual ? `, ${donoDe(c)}` : "") + depois(c)]; });
+}
 
 /** `antes`: a pessoa que está mudando de nome. Ela leva a cor, e as letras só mudam se eram as iniciais. */
 export function marcadorDe(dono, acoes, antes) {

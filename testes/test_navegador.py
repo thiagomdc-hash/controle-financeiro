@@ -97,6 +97,26 @@ def incluir_conta(p, nome, valor, uso="Dia a dia", tipo=None):
     expect(p.locator("main b").get_by_text(nome, exact=True)).to_be_visible()
 
 
+def escolher_conta(campo, dono):
+    """A conta vem com o marcador e o número. `dono`: de quem é, que está no marcador."""
+    campo.select_option(value=campo.locator("option").filter(has=campo.page.locator(f"i[title='{dono}']")).first.get_attribute("value"))
+
+
+def donos(campo):
+    return campo.evaluate("s => [...s.options].filter(o => o.value).map(o => o.querySelector('i')?.title ?? o.textContent)")
+
+
+def dono_escolhido(campo):
+    return campo.evaluate("s => s.selectedOptions[0].querySelector('i')?.title ?? s.selectedOptions[0].textContent")
+
+
+def abrir_conta(p, nome):
+    """Na lista de contas, as ações só aparecem na conta tocada."""
+    linha = p.locator(".conta-l").filter(has_text=nome).locator("button").first
+    if linha.get_attribute("aria-expanded") == "false":
+        linha.click()
+
+
 def lancar(p, valor, descricao, **campos):
     p.get_by_role("button", name="Incluir lançamento").click()
     j = p.get_by_role("dialog")
@@ -463,8 +483,8 @@ def test_recusado_no_envio_pode_ser_corrigido(pagina):
     p.get_by_role("button", name="Precisa de correção").click()
     j = p.get_by_role("dialog")
     j.get_by_role("button", name="Salvar").click()
-    expect(j.get_by_text("Escolha a conta.")).to_be_visible()
-    j.get_by_role("combobox", name="Conta", exact=True).select_option(label="Banco Azul")
+    expect(j.get_by_text("Escolha o banco.")).to_be_visible()
+    j.get_by_role("combobox", name="Banco", exact=True).select_option(label="Banco Azul")
     j.get_by_role("button", name="Salvar").click()
     expect(j).to_be_hidden()
     expect(p.get_by_text("Precisa de correção")).to_have_count(0)
@@ -511,7 +531,8 @@ def test_investimentos_do_belvo(pagina):
     foto(p, "belvo-4-pergunta-390")
     p.get_by_role("button", name="Não, somar").click()
     expect(resumo.locator(".hero")).to_have_text("R$16.274,15")
-    p.locator(".linha", has_text="Corretora antiga").click()
+    abrir_conta(p, "Corretora antiga")
+    p.get_by_role("button", name="Editar: Corretora antiga").click()
     p.get_by_role("dialog").get_by_role("button", name="Detalhes: Investimento").click()
     p.get_by_role("dialog").get_by_role("button", name="Sim").click()
     p.get_by_role("button", name="Salvar").click()

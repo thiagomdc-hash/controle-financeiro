@@ -98,7 +98,9 @@ def test_duas_contas_no_mesmo_banco(cadastro):
     expect(p.locator(".cad .quem-e b").filter(has_text="Nubank")).to_have_count(3)
     p.goto("/#lancamentos")
     p.get_by_role("button", name="Incluir lançamento").click()
-    assert {"Nubank, Ana", "Nubank, Bruno", "Nubank, salário, Bruno"} <= set(p.get_by_role("dialog").get_by_label("Conta").locator("option").all_inner_texts())
+    j = p.get_by_role("dialog")
+    j.get_by_role("combobox", name="Banco", exact=True).select_option(label="Nubank")
+    assert {"A Sem número", "B Sem número", "B salário"} <= set(j.get_by_role("combobox", name="Conta", exact=True).locator("option").all_inner_texts())
 
 
 def test_editar_banco_sugerido_e_nao_se_aplica(cadastro):

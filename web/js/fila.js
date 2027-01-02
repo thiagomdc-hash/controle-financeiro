@@ -1,7 +1,7 @@
 // Lançamentos feitos sem internet. Ficam no aparelho até o servidor confirmar.
 
 /** Resposta definitiva: o servidor entendeu e recusou. Repetir não adianta. */
-export const recusado = (e) => [404, 409, 422].includes(e.status);
+export const recusado = (e) => [403, 404, 409, 422].includes(e.status);
 
 /** Envia, em ordem, só o que é deste usuário. Para no primeiro problema passageiro. */
 export async function enviarFila(armazem, usuario, enviar) {

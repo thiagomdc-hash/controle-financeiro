@@ -10,7 +10,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 import openpyxl
 
-from . import datas, regras
+from . import bancos, datas, regras
 from .banco import gravar, normalizar
 from .regras import Recusa
 
@@ -173,15 +173,14 @@ def gravar_mes(con, usuario: int, mes: str, saldos: list[tuple[str, str, int | N
 
 
 def apagar(con, usuario: int) -> None:
-    """As contas ligadas ficam com o saldo de agora: o que a abertura corrigia passa para o saldo inicial."""
+    """As contas ligadas ficam com o saldo de agora: o que a abertura corrigia passa para o saldo inicial. O nome e a ficha dos bancos esperam a planilha voltar."""
     with gravar(con):
         for c in regras.listar_contas(con, usuario, arquivadas=True):
             if c["abertura"]:
                 inicial = c["abertura"]["saldo"] - _movimento(con, usuario, c["id"], "", c["abertura"]["mes"] + "-01")
                 con.execute("UPDATE contas SET saldo_inicial = ? WHERE usuario_id = ? AND id = ?", (inicial, usuario, c["id"]))
-        con.execute("UPDATE contas SET banco = NULL WHERE usuario_id = ?", (usuario,))
+        con.execute("UPDATE contas SET banco_antes = banco, banco = NULL WHERE usuario_id = ? AND banco IS NOT NULL", (usuario,))
         con.execute("DELETE FROM saldos_mensais WHERE usuario_id = ?", (usuario,))
-        con.execute("DELETE FROM dados_do_banco WHERE usuario_id = ?", (usuario,))
 
 
 def listar(con, usuario: int) -> list:
@@ -331,8 +330,12 @@ def editar_banco(con, usuario: int, banco: str, d: dict) -> None:
 # ---------- o histórico nas contas ----------
 
 def _religar(con, usuario: int) -> None:
-    """O nome do banco pode voltar escrito de outro jeito: a conta acompanha."""
+    """O nome do banco pode voltar escrito de outro jeito: a conta acompanha. A que se soltou quando o histórico foi apagado volta para o banco dela."""
     nomes = _nomes(con, usuario)
+    for c in con.execute("SELECT id, banco_antes, parte FROM contas WHERE usuario_id = ? AND banco IS NULL AND banco_antes IS NOT NULL ORDER BY arquivada_em IS NOT NULL, id", (usuario,)).fetchall():
+        banco = nomes.get(normalizar(c["banco_antes"]))
+        if banco and not con.execute("SELECT 1 FROM contas WHERE (usuario_id, banco, parte) = (?,?,?)", (usuario, banco, c["parte"])).fetchone():
+            con.execute("UPDATE contas SET banco = ?, banco_antes = NULL WHERE usuario_id = ? AND id = ?", (banco, usuario, c["id"]))
     for c in con.execute("SELECT id, banco FROM contas WHERE usuario_id = ? AND banco IS NOT NULL", (usuario,)).fetchall():
         con.execute("UPDATE contas SET banco = ? WHERE usuario_id = ? AND id = ?", (nomes.get(normalizar(c["banco"]), c["banco"]), usuario, c["id"]))
 
@@ -366,7 +369,7 @@ def _partes_com_saldo(con, usuario: int, banco: str) -> list[str]:
 def _ligar_parte(con, usuario: int, id_: int, banco: str, parte: str) -> None:
     """Daqui em diante, a abertura desta conta vem do histórico. Conta arquivada solta o banco para a nova."""
     con.execute("UPDATE contas SET banco = NULL WHERE usuario_id = ? AND banco = ? AND parte = ? AND arquivada_em IS NOT NULL", (usuario, banco, parte))
-    con.execute("UPDATE contas SET banco = ?, parte = ? WHERE usuario_id = ? AND id = ?", (banco, parte, usuario, id_))
+    con.execute("UPDATE contas SET banco = ?, parte = ?, banco_antes = NULL WHERE usuario_id = ? AND id = ?", (banco, parte, usuario, id_))
 
 
 def _entrar(con, usuario: int, banco: str, parte: str, dia_a_dia: bool = False) -> dict:
@@ -411,7 +414,7 @@ def _partes_sem_conta(con, usuario: int) -> list[dict]:
             if parte in tipos or any(c["parte"] == parte for c in juntas) or (banco, parte) in arquivadas:
                 continue
             saldo = _ultimo_saldo(con, usuario, banco, parte)
-            livres.append({k: ficha[k] for k in ("nome", "titular", "instituicao", "apelido")} | dict(
+            livres.append({k: ficha[k] for k in ("nome", "titular", "instituicao", "apelido", "numero")} | dict(
                 banco=banco, parte=parte, saldo=saldo[1] if saldo else 0, tem=parte in com, grupo=juntas[0]["grupo"] if juntas else None, ativa=regras.ativa_em(ficha["mudancas"], hoje)))
     return livres
 
@@ -422,7 +425,7 @@ def resumo(con, usuario: int, mes: str) -> dict:
     fora = sum(p["saldo"] for p in livres)
     aplicado = sum(p["saldo"] for p in livres if p["parte"] == "investimento")
     repetido = aplicado if r["investimentos"] is not None else 0  # pode ser o mesmo dinheiro que veio de uma conexão
-    aportes = sum(-l["valor"] for l in regras.listar_lancamentos(con, usuario, mes, situacao="realizado", limite=10**6)["itens"] if l["movimento"] == "aporte")
+    aportes = sum(abs(l["valor"]) for l in regras.listar_lancamentos(con, usuario, mes, situacao="realizado", limite=10**6)["itens"] if l["movimento"] == "aporte")
     return r | dict(saldo_total=r["saldo_total"] + fora, patrimonio=r["patrimonio"] + fora - repetido, repetido=r["repetido"] + repetido, aportes=aportes,
                     aplicado=aplicado + sum(c["saldo"] for c in regras.listar_contas(con, usuario) if c["tipo"] == "investimento"))
 
@@ -472,6 +475,34 @@ def editar_transferencia(con, usuario: int, id_: int, d: dict) -> dict:
         return regras.criar_lancamento(con, usuario, novo | dict(previsto=antes["situacao"] == "previsto", agendado=bool(antes["agendado"]), vencimento=antes["vencimento"] or "", pedido=None, lancado_em=antes["lancado_em"]))
 
 
+def _onde_entra(con, usuario: int, d: dict, tipo: str) -> dict:
+    """A receita pode dizer o tipo da conta, também um que ela ainda não tinha ou um banco da planilha."""
+    if not d.get("entra"):
+        return d
+    if tipo != "receita":
+        raise Recusa("Só a receita escolhe o tipo da conta em que entra.")
+    return d | dict(conta_id=_ponta(con, usuario, d["entra"], d["data"]))
+
+
+def receber(con, usuario: int, d: dict) -> dict:
+    with gravar(con):
+        if ja := regras._ja_gravado(con, usuario, d["pedido"]):
+            return regras._lancamento_por_id(con, usuario, ja)
+        return _em_hoje(con, usuario, d, regras.criar_lancamento(con, usuario, _onde_entra(con, usuario, d, d["tipo"])))
+
+
+def corrigir(con, usuario: int, id_: int, d: dict) -> dict:
+    with gravar(con):
+        tipo = regras._pontas(con, usuario, id_)[0]["tipo"] if d.get("entra") else ""
+        return _em_hoje(con, usuario, d, regras.editar_lancamento(con, usuario, id_, _onde_entra(con, usuario, d, tipo)))
+
+
+def _em_hoje(con, usuario: int, d: dict, l: dict) -> dict:
+    if d.get("entra") and l["situacao"] == "realizado":
+        regras._continua_em_hoje(con, usuario, l["conta_id"])
+    return l
+
+
 def opcoes(con, usuario: int) -> dict:
     """Bancos com conta corrente no último mês informado, e as contas do app que podem ser o mesmo banco."""
     mes = _ultimo_mes(con, usuario)
@@ -508,18 +539,18 @@ def ligar(con, usuario: int, escolhas: list[dict]) -> None:
                     raise Recusa("Cada banco precisa de uma conta corrente só dele.")
                 livres.discard(e["conta_id"])
                 _juntar(con, usuario, e["conta_id"], b["banco"], ditos.get(b["banco"], _vazio(b["banco"])))
+                con.execute("UPDATE contas SET dia_a_dia = 1 WHERE usuario_id = ? AND id = ?", (usuario, e["conta_id"]))
 
 
-def _juntar(con, usuario: int, id_: int, banco: str, dito: dict) -> None:
+def _juntar(con, usuario: int, id_: int, banco: str, dito: dict, parte: str = "corrente") -> None:
     """A conta que já existia fica com o nome dela e recebe o que o banco da planilha já tinha: titular, situação e os outros tipos."""
     c = regras._conta_por_id(con, usuario, id_)
-    irmas = [x for x in regras.listar_contas(con, usuario) if x["banco"] == banco]
+    irmas = [x for x in regras.listar_contas(con, usuario) if x["banco"] == banco and x["grupo"] != c["grupo"]]
     dito = irmas[0] if irmas else dito
     tem = {x["tipo"] for x in regras.do_grupo(con, usuario, c["grupo"])}
     if dobro := next((x for x in irmas if x["tipo"] in tem), None):
         raise Recusa(f"A conta {c['titulo']} já tem {regras.TIPOS[dobro['tipo']]}. Escolha Criar conta nova.", 409)
-    _ligar_parte(con, usuario, id_, banco, "corrente")
-    con.execute("UPDATE contas SET dia_a_dia = 1 WHERE usuario_id = ? AND id = ?", (usuario, id_))
+    _ligar_parte(con, usuario, id_, banco, parte)
     con.execute("""UPDATE contas SET titular = coalesce(titular, ?), mudancas = CASE mudancas WHEN '' THEN ? ELSE mudancas END,
         continua = CASE continua WHEN '' THEN ? ELSE continua END WHERE usuario_id = ? AND grupo = ?""",
                 (dito["titular"], ",".join(dito["mudancas"]), dito["continua"], usuario, c["grupo"]))
@@ -527,6 +558,64 @@ def _juntar(con, usuario: int, id_: int, banco: str, dito: dict) -> None:
         con.execute("""UPDATE contas SET (grupo, nome, titular, mudancas, continua, agencia, numero, instituicao, apelido, sem_dados) =
             (SELECT grupo, nome, titular, mudancas, continua, agencia, numero, instituicao, apelido, sem_dados FROM contas WHERE id = ?) WHERE usuario_id = ? AND id = ?""", (id_, usuario, x["id"]))
     con.execute("DELETE FROM dados_do_banco WHERE usuario_id = ? AND chave = ?", (usuario, normalizar(banco)))
+
+
+def _mesmo_banco(c: dict, p: dict) -> bool:
+    """O banco e, quando a planilha diz, o titular. "Itaú | Ana" é a conta do Itaú que é da Ana."""
+    escrito, _, dono = (x.strip() for x in p["banco"].partition("|"))
+    dono = normalizar(p["titular"] or dono)
+    if normalizar(c["titulo"]) == normalizar(p["banco"]):
+        return True
+    da_conta = normalizar(c["titular"] or c["titulo"].partition("|")[2].strip())
+    if da_conta and dono and da_conta != dono:
+        return False
+    if c["instituicao"] and c["instituicao"] in (p["instituicao"], bancos.achar(escrito)):
+        return True
+    curto, nome = normalizar(escrito), normalizar(bancos.nome(c["instituicao"]) if c["instituicao"] else c["titulo"])
+    return len(curto) > 2 and f"{nome} ".startswith(f"{curto} ")
+
+
+def repetidas(con, usuario: int) -> dict:
+    """Partes do histórico sem conta e contas sem histórico: podem ser o mesmo dinheiro, contado duas vezes. Só sugere quando há uma candidata só."""
+    partes = [p for p in _partes_sem_conta(con, usuario) if p["tem"] and p["saldo"]]
+    contas = [c for c in regras.listar_contas(con, usuario) if not c["banco"] and c["tipo"] in PARTES]
+    mes, separadas = _ultimo_mes(con, usuario), {tuple(x) for x in con.execute("SELECT chave, parte FROM partes_separadas WHERE usuario_id = ?", (usuario,))}
+    sugestoes = {}
+    for p in partes:
+        if (normalizar(p["banco"]), p["parte"]) in separadas:
+            continue
+        do_tipo = [c for c in contas if c["tipo"] == p["parte"]]
+        iguais = [c for c in do_tipo if _mesmo_banco(c, p)] or [c for c in do_tipo if p["saldo"] in (c["saldo"], c["saldo_inicial"])]
+        if len(iguais) == 1:
+            sugestoes[p["banco"], p["parte"]] = iguais[0]["id"]
+    vezes = Counter(sugestoes.values())
+    return dict(mes=mes, partes=[{k: p[k] for k in ("banco", "parte", "saldo")} | dict(sugestao=s if vezes[s := sugestoes.get((p["banco"], p["parte"]))] == 1 else None) for p in partes],
+                contas=[{k: c[k] for k in ("id", "nome", "tipo", "saldo", "data_inicial")} | dict(movimento=_movimento(con, usuario, c["id"], f"{mes}-01")) for c in contas] if partes else [])
+
+
+def juntar_repetidas(con, usuario: int, pares: list[dict]) -> None:
+    """Cada parte é uma conta do app, que passa a partir da abertura, ou não é nenhuma delas. Nada é apagado."""
+    with gravar(con):
+        agora, ditos = repetidas(con, usuario), dados_dos_bancos(con, usuario)
+        partes, livres = {(p["banco"], p["parte"]) for p in agora["partes"]}, {c["id"]: c["tipo"] for c in agora["contas"]}
+        for e in pares:
+            banco, parte, id_ = e["banco"], e["parte"], e["conta_id"]
+            if (banco, parte) not in partes:
+                raise Recusa("As contas mudaram. Abra esta tela de novo.", 409)
+            partes.discard((banco, parte))
+            if id_ is None:
+                con.execute("INSERT INTO partes_separadas VALUES (?,?,?) ON CONFLICT DO NOTHING", (usuario, normalizar(banco), parte))
+                continue
+            if livres.pop(id_, None) != parte:
+                raise Recusa("Escolha uma conta do mesmo tipo para cada linha, sem repetir.")
+            _juntar(con, usuario, id_, banco, ditos.get(banco, _vazio(banco)), parte)
+        # o outro tipo da mesma conta acompanha, quando está zerado: assim a próxima abertura também chega nele
+        for banco in {e["banco"] for e in pares if e["conta_id"] is not None}:
+            contas = regras.listar_contas(con, usuario)
+            grupo = next(c["grupo"] for c in contas if c["banco"] == banco)
+            for c in contas:
+                if c["grupo"] == grupo and not c["banco"] and c["tipo"] in PARTES and not c["saldo"] and c["tipo"] not in {x["parte"] for x in contas if x["banco"] == banco}:
+                    _ligar_parte(con, usuario, c["id"], banco, c["tipo"])
 
 
 def _diferenca(con, usuario: int, c: dict) -> dict | None:
@@ -539,7 +628,7 @@ def _diferenca(con, usuario: int, c: dict) -> dict | None:
     de, saldo = antes or ("", c["saldo_inicial"])
     esperado = saldo + _movimento(con, usuario, c["id"], de, f"{mes}-01")
     diferenca = c["abertura"]["saldo"] - esperado
-    return dict(conta=c["nome"], esperado=esperado, abertura=c["abertura"]["saldo"], diferenca=diferenca) if diferenca else None
+    return dict(conta=c["nome"], conta_id=c["id"], esperado=esperado, abertura=c["abertura"]["saldo"], diferenca=diferenca) if diferenca else None
 
 
 def _patrimonio(con, usuario: int) -> dict | None:
@@ -574,4 +663,4 @@ def para_hoje(con, usuario: int) -> dict:
                    faltam=sum(1 for c in do_dia if c["abertura"] and c["abertura"]["mes"] < mes))
     ha_ligada = any(c["banco"] and c["parte"] == "corrente" and c["dia_a_dia"] for c in contas)
     return dict(dia=dia, diferencas=[d for c in ligadas if c["parte"] == "corrente" and c["abertura"]["mes"] == mes and (d := _diferenca(con, usuario, c))],
-                patrimonio=_patrimonio(con, usuario), a_escolher=0 if ha_ligada else sum(1 for b in opcoes(con, usuario)["bancos"] if b["saldo"]))
+                patrimonio=_patrimonio(con, usuario), repetidas=sum(1 for p in repetidas(con, usuario)["partes"] if p["sugestao"]), a_escolher=0 if ha_ligada else sum(1 for b in opcoes(con, usuario)["bancos"] if b["saldo"]))

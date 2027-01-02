@@ -163,7 +163,7 @@ def comprar(con, usuario: int, d: dict) -> dict:
         if ja := regras._ja_gravado(con, usuario, d.get("pedido")):  # já entrou como gasto de uma conta
             return regras._lancamento_por_id(con, usuario, ja)
         c, valor, vezes, data, descricao = _validar_compra(con, usuario, d)
-        id_ = con.execute("INSERT INTO compras (usuario_id, cartao_id, valor, vezes, data, descricao, categoria_id, pedido, lancado_em) VALUES (?,?,?,?,?,?,?,?,?)",
+        id_ = con.execute("INSERT INTO compras (usuario_id, cartao_id, valor, vezes, data, descricao, categoria_id, pedido, lancado_em, autor_id) VALUES (?,?,?,?,?,?,?,?,?,autor())",
                           (usuario, c["id"], valor, vezes, data, descricao, d["categoria_id"], d.get("pedido"), regras._dia_lancado(d))).lastrowid
         _gravar_parcelas(con, c, id_, valor, vezes, data)
     return _ver_compra(con, usuario, id_)

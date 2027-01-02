@@ -10,14 +10,14 @@ from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Literal
 
-from fastapi import Depends, FastAPI, Request
+from fastapi import Depends, FastAPI, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, StrictBool, StrictInt, model_validator
 
-from . import backup, bancos, belvo, cartoes, conexao, datas, exportar, historico, indicadores, investimentos, investimentos_simulados, login, painel, pluggy, regras, rendimento, titulares
-from .banco import conectar, migrar
+from . import acessos, backup, bancos, belvo, cartoes, conexao, datas, exportar, historico, indicadores, investimentos, investimentos_simulados, login, painel, pluggy, regras, rendimento, titulares
+from .banco import conectar, migrar, quem_lanca
 from .config import Config
 
 WEB = Path(__file__).parent.parent / "web"
@@ -29,6 +29,20 @@ COM_ARQUIVO = ("/api/historico/conferir", "/api/historico/importar")
 
 Id = Annotated[int, Field(ge=1, lt=2**63)]
 Codigo = Annotated[str, Field(min_length=8, max_length=64)]
+
+
+class Ponta(BaseModel):
+    """Uma conta do app, com outro tipo se for o caso, ou uma parte de um banco do histórico."""
+    conta_id: Id | None = None
+    tipo: Literal["corrente", "poupanca", "investimento"] | None = None
+    banco: str | None = Field(None, min_length=1, max_length=historico.NOME_MAXIMO)
+    parte: Literal["corrente", "investimento"] | None = None
+
+    @model_validator(mode="after")
+    def completa(self):
+        if self.conta_id is None and not (self.banco and self.parte):
+            raise ValueError("Escolha a conta.")
+        return self
 
 
 class DadosLancamento(BaseModel):
@@ -43,6 +57,7 @@ class DadosLancamento(BaseModel):
     vencimento: str | None = None  # sem falar nele, fica como está. Vazio: a pessoa tirou
     previsto: StrictBool | None = None  # ao editar, sem falar nele, a situação fica como está
     agendado: StrictBool | None = None  # já programado no banco: a data é o dia do agendamento
+    entra: Ponta | None = None  # receita: a conta e o tipo em que o dinheiro entra, no lugar de conta_id
 
 
 class NovoLancamento(DadosLancamento):
@@ -52,6 +67,14 @@ class NovoLancamento(DadosLancamento):
     cartao_id: Id | None = None  # compra no cartão: não passa pela conta
     vezes: StrictInt = 1
     lancado_em: str | None = None  # o dia do aparelho, para o que foi lançado sem internet
+
+
+class Acesso(BaseModel):
+    pode: Literal["lanca", "ve"]
+
+
+class Convite(Acesso):
+    email: str = Field(max_length=254)
 
 
 class DadosCompra(BaseModel):
@@ -157,20 +180,6 @@ class MudancaDeTipos(BaseModel):
     data_inicial: str | None = None
 
 
-class Ponta(BaseModel):
-    """Uma conta do app, com outro tipo se for o caso, ou uma parte de um banco do histórico."""
-    conta_id: Id | None = None
-    tipo: Literal["corrente", "poupanca", "investimento"] | None = None
-    banco: str | None = Field(None, min_length=1, max_length=historico.NOME_MAXIMO)
-    parte: Literal["corrente", "investimento"] | None = None
-
-    @model_validator(mode="after")
-    def completa(self):
-        if self.conta_id is None and not (self.banco and self.parte):
-            raise ValueError("Escolha a conta.")
-        return self
-
-
 class DadosTransferencia(BaseModel):
     """Vai para uma conta da pessoa ou para a de um terceiro, nunca as duas coisas."""
     de: Ponta
@@ -274,6 +283,16 @@ class BancoDoHistorico(BaseModel):
 
 class BancosDoHistorico(BaseModel):
     bancos: list[BancoDoHistorico] = Field(min_length=1, max_length=200)
+
+
+class ParteEConta(BaseModel):
+    banco: str = Field(min_length=1, max_length=historico.NOME_MAXIMO)
+    parte: Literal["corrente", "investimento"]
+    conta_id: Id | None
+
+
+class PartesEContas(BaseModel):
+    pares: list[ParteEConta] = Field(min_length=1, max_length=400)
 
 
 class DadosDoBanco(Cadastro, MudancaDeTipos):
@@ -415,8 +434,9 @@ def criar_app(config: Config) -> FastAPI:
         u = login.quem_e(con, config, request.cookies.get(SESSAO))
         if not u:
             raise regras.Recusa("Entre de novo para continuar.", 401)
-        if request.headers.get("x-usuario", str(u["id"])) != str(u["id"]):
+        if request.headers.get("x-usuario", str(acessos.codigo(u))) != str(acessos.codigo(u)):
             raise regras.Recusa("Outra pessoa entrou neste aparelho. Atualize a página.", 412)
+        quem_lanca(con, u["eu"])
         return u
 
     Usuario = Annotated[dict, Depends(autenticar)]
@@ -464,7 +484,7 @@ def criar_app(config: Config) -> FastAPI:
     @app.get("/entrar/belvo")
     def entrar_no_belvo(request: Request, con: Con):
         u = login.quem_e(con, config, request.cookies.get(SESSAO))
-        if not u:
+        if not u or u["papel"] != "dono":
             return RedirectResponse("/", 303)
         if not conexao.disponivel(config):
             return RedirectResponse("/#investimentos", 303)
@@ -480,6 +500,8 @@ def criar_app(config: Config) -> FastAPI:
     @app.get("/entrar/belvo/retorno")
     def retorno_do_belvo(request: Request, con: Con, code: str = "", state: str = ""):
         u = login.quem_e(con, config, request.cookies.get(SESSAO))
+        if u and u["papel"] != "dono":
+            return RedirectResponse("/", 303)
         cifrada = belvo.terminar(config, u["id"], request.cookies.get(IDA_BELVO, ""), state, code) if u and conexao.disponivel(config) else None
         if cifrada:
             investimentos.ligar(con, u["id"], "belvo", cifrada)
@@ -501,14 +523,15 @@ def criar_app(config: Config) -> FastAPI:
     def inicio(con: Con, u: Usuario):
         hoje = datas.hoje().isoformat()
         copia = backup.ultima(config.copias)
-        return dict(usuario=u, hoje=hoje, contas=regras.listar_contas(con, u["id"], arquivadas=True),
+        return dict(usuario=acessos.na_tela(con, u), hoje=hoje, contas=regras.listar_contas(con, u["id"], arquivadas=True),
                     categorias=regras.listar_categorias(con, u["id"]), cores=regras.CORES, resumo=historico.resumo(con, u["id"], hoje[:7]),
                     ultimos=regras.listar_lancamentos(con, u["id"], situacao="realizado", limite=6, cartoes=True)["itens"], cartoes=cartoes.listar(con, u["id"]), faturas_como_gasto=cartoes.faturas_como_gasto(con, u["id"]),
                     investimentos=investimentos.gravados(con, u["id"]), abertura=historico.para_hoje(con, u["id"]), painel=painel.ver(con, u["id"]), imagens=regras.imagens(con, u["id"]), partes_livres=historico.partes_livres(con, u["id"]),
+                    marcas=regras.marcas(con, u["id"]), pessoas=regras.pessoas(con, u["id"]), donos=[dict(banco=b, nome=d["nome"], titular=d["titular"]) for b, d in historico.dados_dos_bancos(con, u["id"]).items()],
                     ultima_copia=copia.stem.removeprefix("diaria-") if copia else None)
 
     @app.get("/api/lancamentos")
-    def listar(con: Con, u: Usuario, mes: str = "", conta: Id | None = None, categoria: Id | None = None, busca: str = "", pular: Annotated[int, Field(ge=0, lt=2**31)] = 0, cartao: Id | None = None,
+    def listar(con: Con, u: Usuario, mes: str = "", conta: Annotated[list[Id] | None, Query(max_length=200)] = None, categoria: Id | None = None, busca: str = "", pular: Annotated[int, Field(ge=0, lt=2**31)] = 0, cartao: Id | None = None,
                ordem: Literal["data", "lancado", "agenda"] = "data"):
         r = painel.agenda(con, u["id"], mes, conta, categoria, busca[:80], cartao) if mes and ordem == "agenda" else regras.listar_lancamentos(con, u["id"], mes, conta, categoria, busca[:80], pular=pular, cartoes=True, cartao=cartao, ordem=ordem)
         return r | dict(do_mes=regras.do_mes(con, u["id"], mes) if mes else None)
@@ -523,11 +546,11 @@ def criar_app(config: Config) -> FastAPI:
             if d.tipo != "gasto":
                 raise regras.Recusa("No cartão, só dá para lançar gasto.")
             return cartoes.comprar(con, u["id"], d.model_dump())
-        return regras.criar_lancamento(con, u["id"], d.model_dump())
+        return historico.receber(con, u["id"], d.model_dump())
 
     @app.put("/api/lancamentos/{id}")
     def editar(con: Con, u: Usuario, id: Id, d: DadosLancamento):
-        return regras.editar_lancamento(con, u["id"], id, d.model_dump())
+        return historico.corrigir(con, u["id"], id, d.model_dump())
 
     @app.delete("/api/lancamentos/{id}")
     def excluir(con: Con, u: Usuario, id: Id):
@@ -654,6 +677,11 @@ def criar_app(config: Config) -> FastAPI:
     def conta_ja_conectada(con: Con, u: Usuario, id: Id, d: JaConectada):
         return regras.marcar_conectada(con, u["id"], id, d.ja_conectada)
 
+    @app.delete("/api/contas/{id}")
+    def excluir_conta(con: Con, u: Usuario, id: Id):
+        regras.excluir_conta(con, u["id"], id)
+        return {"ok": True}
+
     @app.post("/api/contas/{id}/arquivar")
     def arquivar_conta(con: Con, u: Usuario, id: Id):
         return regras.arquivar_conta(con, u["id"], id, True)
@@ -741,6 +769,14 @@ def criar_app(config: Config) -> FastAPI:
     def usar_bancos_do_historico(con: Con, u: Usuario, d: BancosDoHistorico):
         historico.ligar(con, u["id"], [b.model_dump() for b in d.bancos])
 
+    @app.get("/api/historico/repetidas")
+    def ver_contas_repetidas(con: Con, u: Usuario):
+        return historico.repetidas(con, u["id"])
+
+    @app.put("/api/historico/repetidas")
+    def juntar_contas_repetidas(con: Con, u: Usuario, d: PartesEContas):
+        historico.juntar_repetidas(con, u["id"], [p.model_dump() for p in d.pares])
+
     @app.delete("/api/historico")
     def apagar_historico(con: Con, u: Usuario):
         historico.apagar(con, u["id"])
@@ -802,6 +838,22 @@ def criar_app(config: Config) -> FastAPI:
         investimentos.desligar(con, u["id"], servico)
         return investimentos.ver(con, config, u["id"])
 
+    @app.get("/api/acessos")
+    def quem_usa(con: Con, u: Usuario):
+        return acessos.listar(con, u["id"])
+
+    @app.post("/api/acessos")
+    def convidar(con: Con, u: Usuario, d: Convite):
+        return acessos.convidar(con, u, d.email, d.pode)
+
+    @app.put("/api/acessos/{id}")
+    def mudar_acesso(con: Con, u: Usuario, id: Id, d: Acesso):
+        return acessos.mudar(con, u["id"], id, d.pode)
+
+    @app.delete("/api/acessos/{id}")
+    def tirar_acesso(con: Con, u: Usuario, id: Id):
+        return acessos.tirar(con, u["id"], id)
+
     @app.get("/api/exportar")
     def baixar(con: Con, u: Usuario):
         return Response(exportar.gerar_zip(con, u["id"]), media_type="application/zip",
@@ -843,14 +895,17 @@ def criar_app(config: Config) -> FastAPI:
 
 
 def _exigir_login(config: Config, sessao: str, erro):
-    """Sem login, a API responde 401 antes de olhar o resto do pedido."""
+    """Sem login, a API responde 401, e sem permissão, 403, antes de olhar o resto do pedido."""
     async def exigir(request: Request, seguir):
         if request.url.path.startswith("/api/"):
             def verificar():
                 with closing(conectar(config.banco)) as con:
                     return login.quem_e(con, config, request.cookies.get(sessao))
-            if not await asyncio.to_thread(verificar):
+            u = await asyncio.to_thread(verificar)
+            if not u:
                 return erro("Entre de novo para continuar.", 401)
+            if motivo := acessos.pode(u, request.method, request.url.path):
+                return erro(motivo, 403)
         return await seguir(request)
     return exigir
 

@@ -1,5 +1,5 @@
 // Investimentos: conectar o Belvo e o Pluggy, escolher o que trazer e conferir antes de gravar.
-import { carregar, estado, mudar } from "./estado.js";
+import { carregar, ehDono, estado, mudar } from "./estado.js";
 import { campo, grupo, janela, opcoes } from "./janelas.js";
 import { coluna, faixa, vazio } from "./telas.js";
 import { api, avisar, brl, ddmm, diaEHora, h, plural } from "./util.js";
@@ -55,6 +55,7 @@ export function investimentos() {
   if (dono !== estado.usuario.id) { dono = estado.usuario.id; dados = null; lido = 0; aba = ""; fora.clear(); }
   if (volta) { volta = null; setTimeout(() => avisar("A conexão com o Belvo não foi concluída. Tente de novo.")); }
   const so = (texto, ...resto) => [faixa("Investimentos"), h("div", { class: "largo" }, vazio(texto), resto)];
+  if (!ehDono()) return so(`Só ${estado.usuario.dona} pode ligar bancos.`);
   if (estado.semRede) return so("Sem conexão. Esta tela precisa de internet.");
   if (Date.now() - lido > 60000 && !pedindo) atualizar();
   if (!dados) return so(erro || "Abrindo.");
@@ -268,8 +269,8 @@ export function investimentosGravados() {
   const l = estado.investimentos;
   if (!l?.length) return null;
   const abrir = (g) => janela({ titulo: `${g.nome}: ${g.instituicao}`, larga: true, campos: [h("p", { class: "apoio nota" }, `Valor bruto, informado pelo ${NOME[g.servico]} ${diaEHora(g.quando)}.${g.itens.some((i) => i.detalhe) ? " Toque em um investimento para ver os detalhes." : ""}`), avisoDaPosicao(g), produtos(g, true)],
-    excluir: { rotulo: "Tirar do app", acao: () => mudar(() => api("DELETE", `investimentos/${g.id}`), `${g.nome}: fora do app`).then((ok) => { lido = 0; return ok; }) } });
-  return [h("header", {}, h("h3", {}, "Investimentos"), h("a", { class: "link", href: "#investimentos" }, "Ver conexões")),
+    excluir: ehDono() && { rotulo: "Tirar do app", acao: () => mudar(() => api("DELETE", `investimentos/${g.id}`), `${g.nome}: fora do app`).then((ok) => { lido = 0; return ok; }) } });
+  return [h("header", {}, h("h3", {}, "Investimentos"), ehDono() && h("a", { class: "link", href: "#investimentos" }, "Ver conexões")),
     h("ul", { class: "linhas" }, l.map((g) => h("li", {}, h("button", { class: "linha", "data-foco": `inv${g.id}`, onclick: () => abrir(g) },
       h("b", {}, g.nome), h("span", { class: "valor" }, brl(g.total)), h("small", {}, `${g.instituicao}, ${antiga(g) ? `posição de ${diaCompleto(g.posicao)}` : diaEHora(g.quando)}`))))),
     h("dl", { class: "stats" }, h("div", {}, h("dt", {}, "Total investido"), h("dd", {}, brl(l.reduce((s, g) => s + g.total, 0))))),

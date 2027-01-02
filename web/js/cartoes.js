@@ -1,9 +1,10 @@
 // Cartões de crédito: as faturas em aberto, o cadastro e o pagamento. As regras estão em docs/plano-cartao.md.
 import { bancoDoNome, carregarBancos, logo } from "./banco.js";
 import { comCalendario } from "./campos.js";
-import { carregar, contasAtivas, estado, mudar } from "./estado.js";
+import { carregar, contasAtivas, estado, mudar, podeMudar } from "./estado.js";
 import { vencimento } from "./fatura.js";
 import { campo, campoValor, janela, janelaLancamento } from "./janelas.js";
+import { contaPorId, escolhaDeConta, textoPorId } from "./tipos.js";
 import { faixa, nomeDo, vazio } from "./telas.js";
 import { api, avisar, brl, centavos, ddmm, diasNoMes, h, maiuscula, nomeDoMes, partes, plural, somarMes, valoresEscondidos } from "./util.js";
 
@@ -11,9 +12,17 @@ const redesenhar = () => dispatchEvent(new Event("redesenhar"));
 const dma = (iso) => `${ddmm(iso)}/${iso.slice(0, 4)}`;
 const doMes = (mes) => nomeDoMes(mes) + (mes.slice(0, 4) === estado.hoje.slice(0, 4) ? "" : ` de ${mes.slice(0, 4)}`);
 export const emAberto = (c) => c.faturas.filter((f) => f.resto > 0);
-const quePagam = () => contasAtivas().filter((c) => c.tipo !== "investimento"); // de onde uma fatura pode ser paga
+const paga = (c) => c.tipo !== "investimento", quePagam = () => contasAtivas().filter(paga); // de onde uma fatura pode ser paga
 
 // ---------- cadastro ----------
+
+/** Para no primeiro campo da conta que falta escolher. */
+function exigir(conta) {
+  if (conta.value) return;
+  const [el, texto] = conta.falta();
+  el.focus();
+  throw new Error(texto);
+}
 
 /** `depois` recebe o id do cartão novo. */
 export function janelaCartao(c, depois) {
@@ -21,10 +30,9 @@ export function janelaCartao(c, depois) {
   if (!contas.length) return avisar("Inclua uma conta antes: é dela que sai o pagamento da fatura.");
   const dias = () => Array.from({ length: 31 }, (_, k) => h("option", { value: k + 1 }, h("span", {}, "Dia "), k + 1));
   const nome = h("input", { autocomplete: "off", maxlength: 60, placeholder: "Ex.: Nubank, Itaú Visa", value: c?.nome ?? "" });
-  const vence = h("select", { class: "grade" }, dias()), melhor = h("select", { class: "grade" }, dias()), conta = h("select", {}, contas.map((x) => h("option", { value: x.id }, x.nome)));
+  const vence = h("select", { class: "grade" }, dias()), melhor = h("select", { class: "grade" }, dias()), conta = escolhaDeConta({ titulo: "Conta que paga a fatura", qual: "que paga", conta_id: contas.find((x) => x.id === c?.conta_id)?.id, nova: !c, serve: paga });
   const exemplo = h("div", { class: "entra", role: "status" });
   vence.value = c?.vence ?? 10; melhor.value = c?.melhor ?? 3;
-  if (c && contas.some((x) => x.id === c.conta_id)) conta.value = c.conta_id;
   function ver() {
     const x = { vence: Number(vence.value), melhor: Number(melhor.value) }, mes = "2027-03";
     const noDia = `${mes}-${String(Math.min(x.melhor, diasNoMes(mes))).padStart(2, "0")}`, vespera = new Date(Date.parse(`${noDia}T12:00:00Z`) - 864e5).toISOString().slice(0, 10);
@@ -36,9 +44,10 @@ export function janelaCartao(c, depois) {
     titulo: c ? "Editar cartão" : "Cadastrar cartão",
     campos: [campo("Nome do cartão", nome), h("div", { class: "pair" }, campo("Dia do vencimento", vence), campo("Melhor dia de compra", melhor)),
       h("p", { class: "apoio nota" }, "O melhor dia aparece no app ou na fatura do cartão. A partir dele, a compra só vence no mês seguinte."), exemplo,
-      campo("Conta que paga a fatura", conta), h("p", { class: "apoio nota" }, "O app não pede o número do cartão.")],
+      conta, h("p", { class: "apoio nota" }, "O app não pede o número do cartão.")],
     async salvar() {
       if (!nome.value.trim()) { nome.focus(); throw new Error("Dê um nome para o cartão."); }
+      exigir(conta);
       const novo = await api(c ? "PUT" : "POST", c ? `cartoes/${c.id}` : "cartoes", { nome: nome.value, vence: Number(vence.value), melhor: Number(melhor.value), conta_id: Number(conta.value) });
       await carregar();
       depois?.(novo.id);
@@ -56,14 +65,13 @@ export function janelaCartao(c, depois) {
 
 export function janelaPagar(c, f) {
   const contas = quePagam(), pedido = crypto.randomUUID();
-  const conta = h("select", {}, contas.map((x) => h("option", { value: x.id }, x.nome))), data = h("input", { type: "date", value: estado.hoje, min: "2000-01-01", max: "2100-12-31" });
-  if (contas.some((x) => x.id === c.conta_id)) conta.value = c.conta_id;
-  const antes = h("input", { type: "checkbox", onchange: () => ver() }), nota = h("p", { class: "apoio nota" }), deOnde = h("div", { class: "pair" }, campo("Sai de", conta), campo("Data", comCalendario(data, estado.hoje)));
+  const conta = escolhaDeConta({ titulo: "Sai de", qual: "que paga", conta_id: contas.find((x) => x.id === c.conta_id)?.id, serve: paga }), data = h("input", { type: "date", value: estado.hoje, min: "2000-01-01", max: "2100-12-31" });
+  const antes = h("input", { type: "checkbox", onchange: () => ver() }), nota = h("p", { class: "apoio nota" }), deOnde = h("div", {}, conta, campo("Data", comCalendario(data, estado.hoje)));
   function ver() {
     deOnde.hidden = antes.checked;
     d.querySelector(".btn.primary").textContent = antes.checked ? "Marcar como paga" : data.value > estado.hoje ? "Agendar" : "Pagar";
     const x = contas.find((y) => String(y.id) === conta.value), futura = data.value > estado.hoje;
-    nota.textContent = antes.checked ? "Use só se o dinheiro já saiu da conta. A fatura conta como paga, e o saldo não muda." : `${futura ? "Fica agendado, e o app pergunta se saiu. " : x ? `${x.nome}: ${brl(x.saldo)} → ${brl(x.saldo - f.resto)}. ` : ""}Conta nos gastos de ${doMes(f.mes)}, o mês em que a fatura vence.`;
+    nota.replaceChildren(...(antes.checked ? [ "Use só se o dinheiro já saiu da conta. A fatura conta como paga, e o saldo não muda."] : [...(futura ? ["Fica agendado, e o app pergunta se saiu. "] : x ? [contaPorId(x.id), `: ${brl(x.saldo)} → ${brl(x.saldo - f.resto)}. `] : []), `Conta nos gastos de ${doMes(f.mes)}, o mês em que a fatura vence.`]));
   }
   const d = janela({
     titulo: "Pagar fatura", rotulo: "Pagar",
@@ -74,10 +82,10 @@ export function janelaPagar(c, f) {
         await api("POST", `${caminho}/quitar`);
         return mudar(() => {}, `${c.nome}: fatura de ${doMes(f.mes)} marcada como paga`, () => api("POST", `${caminho}/reabrir`, { valor: f.resto }));
       }
-      if (!conta.value) throw new Error("Escolha a conta.");
+      exigir(conta);
       if (!data.value) { data.focus(); throw new Error("Escolha a data."); }
       const l = await api("POST", `${caminho}/pagar`, { conta_id: Number(conta.value), data: data.value, pedido });
-      return mudar(() => {}, l.situacao === "previsto" ? `Pagamento agendado para ${ddmm(l.data)}` : `Fatura paga: ${brl(-l.valor)} saiu de ${l.conta}`, () => api("DELETE", `lancamentos/${l.id}`));
+      return mudar(() => {}, l.situacao === "previsto" ? `Pagamento agendado para ${ddmm(l.data)}` : `Fatura paga: ${brl(-l.valor)} saiu de ${textoPorId(l.conta_id, l.conta)}`, () => api("DELETE", `lancamentos/${l.id}`));
     },
   });
   for (const el of [data, conta]) { el.addEventListener("input", ver); el.addEventListener("change", ver); }
@@ -147,7 +155,7 @@ function janelaUsarGasto(g) {
     },
   });
 }
-const perguntasDaFatura = () => estado.faturasComoGasto.map((g) => h("div", { class: "notice", vars: { "--c": "var(--partial)" } },
+const perguntasDaFatura = () => podeMudar() && estado.faturasComoGasto.map((g) => h("div", { class: "notice", vars: { "--c": "var(--partial)" } },
   `O gasto de ${brl(g.valor)} em ${ddmm(g.data)} parece ser a fatura inteira. Ele pode virar o valor da fatura, e as compras entram dentro dele. `,
   h("button", { class: "link", "data-foco": `usar-${g.id}`, onclick: () => janelaUsarGasto(g) }, "Ver o que muda")));
 
@@ -221,7 +229,7 @@ function umCartao(c) {
     fs.length > MAIS && h("p", { class: "apoio resto" }, `Mais ${plural(fs.length - MAIS, "fatura", "faturas")}, até ${nomeDoMes(fs.at(-1).mes)} de ${fs.at(-1).mes.slice(0, 4)}.`),
     h("button", { class: "link resto", "data-foco": `valor-${c.id}`, "aria-label": `Valor da fatura: ${c.nome}`, onclick: () => janelaValor(c) }, "Informar o valor da fatura"),
     pagas.length > 0 && h("details", { class: "pagas" }, h("summary", { "data-foco": `pagas-${c.id}` }, "Faturas pagas"), h("ul", {}, pagas.slice(0, 12).map((x) => h("li", {}, h("span", {}, `Fatura de ${doMes(x.mes)}`), h("span", { class: "n" }, brl(x.total)),
-      x.quitada ? h("button", { class: "link", "aria-label": `Reabrir: fatura de ${doMes(x.mes)}`, onclick: () => mudar(() => api("POST", `cartoes/${c.id}/faturas/${x.mes}/reabrir`), `Fatura de ${doMes(x.mes)}: em aberto`) }, "Reabrir") : h("span", { class: "apoio" }, "Paga"))))));
+      x.quitada ? h("button", { class: "link muda", "aria-label": `Reabrir: fatura de ${doMes(x.mes)}`, onclick: () => mudar(() => api("POST", `cartoes/${c.id}/faturas/${x.mes}/reabrir`), `Fatura de ${doMes(x.mes)}: em aberto`) }, "Reabrir") : h("span", { class: "apoio" }, "Paga"))))));
 }
 
 export function cartoes() {
@@ -230,7 +238,7 @@ export function cartoes() {
   const ativos = estado.cartoes.filter((c) => !c.arquivado), arquivados = estado.cartoes.filter((c) => c.arquivado);
   return [
     faixa("Cartões", plural(ativos.length, "cartão", "cartões"), h("div", { class: "options" }, h("button", { "data-foco": "novo-cartao", onclick: () => janelaCartao() }, "Cadastrar cartão"), h("a", { class: "link", href: "#lancamentos", "data-foco": "volta" }, "Voltar"))),
-    h("div", { class: "cadastro" }, perguntasDaFatura(), ativos.length ? ativos.map(umCartao) : vazio("Nenhum cartão ainda. Cadastre o primeiro com o dia do vencimento e o melhor dia de compra."),
+    h("div", { class: "cadastro" }, perguntasDaFatura(), ativos.length ? ativos.map(umCartao) : vazio(podeMudar() ? "Nenhum cartão ainda. Cadastre o primeiro com o dia do vencimento e o melhor dia de compra." : "Nenhum cartão ainda."),
       arquivados.length > 0 && [h("h3", { class: "sub" }, "Arquivados"), h("ul", { class: "linhas" }, arquivados.map((c) => h("li", {}, h("div", { class: "linha" }, h("b", {}, c.nome)),
         h("button", { class: "link", "data-foco": `reativar-cartao-${c.id}`, "aria-label": `Reativar: ${c.nome}`, onclick: () => mudar(() => api("POST", `cartoes/${c.id}/reativar`), `${c.nome}: reativado`) }, "Reativar"))))]),
   ];

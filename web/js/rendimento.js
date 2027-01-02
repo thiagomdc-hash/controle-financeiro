@@ -3,7 +3,8 @@ import { carregarBancos } from "./banco.js";
 import { carregar, estado } from "./estado.js";
 import { campo, janela, janelaLancamento } from "./janelas.js";
 import { faixa, numeroGrande, vazio } from "./telas.js";
-import { deQuem } from "./tipos.js";
+import { contaEmTexto, contaNaTela } from "./banco.js";
+import { contaPorId } from "./tipos.js";
 import { api, avisar, brl, centavos, ddmm, diasNoMes, h, icone, maiuscula, nomeDoMes, partes, valoresEscondidos } from "./util.js";
 
 let dados = null, lidoCom = null, mes = null, pedindo = false, erro = "";
@@ -37,16 +38,17 @@ const diasDe = (data) => diasNoMes(mes) - Number(data.slice(8)) + 1;
 /** Aporte, resgate ou troca, visto por um investimento ou pelo todo. */
 function movimento(l, conta) {
   const entrou = l.valor > 0 ? l.conta_id : l.outra_conta_id, v = Math.abs(l.valor);
-  if (l.terceiro) return { nome: "Resgate", valor: -v, onde: `${l.conta} para ${l.terceiro}` };
-  if (l.movimento === "aporte") return { nome: "Aporte", valor: v, onde: l.valor < 0 ? l.outra_conta : l.conta };
-  if (l.movimento === "resgate") return { nome: "Resgate", valor: -v, onde: l.valor < 0 ? l.conta : l.outra_conta };
-  return { nome: "Entre investimentos", valor: conta && entrou !== conta ? -v : v, onde: `${l.conta} para ${l.outra_conta}`, neutro: !conta };
+  const esta = contaPorId(l.conta_id, l.conta), outra = l.outra_conta && contaPorId(l.outra_conta_id, l.outra_conta);
+  if (l.terceiro) return { nome: "Resgate", valor: -v, onde: [esta, ` para ${l.terceiro}`] };
+  if (l.movimento === "aporte") return { nome: "Aporte", valor: v, onde: l.valor < 0 ? outra : esta };
+  if (l.movimento === "resgate") return { nome: "Resgate", valor: -v, onde: l.valor < 0 ? esta : outra };
+  return { nome: "Entre investimentos", valor: conta && entrou !== conta ? -v : v, onde: [esta, " para ", outra], neutro: !conta };
 }
 const doInvestimento = (i) => (i.conta_id ? dados.lancamentos.filter((l) => [l.conta_id, l.outra_conta_id].includes(i.conta_id)) : []);
 
 function janelaDoInvestimento(i) {
   const n = diasNoMes(mes), meus = doInvestimento(i);
-  janela({ titulo: deQuem(i), campos: [aConta(i), meus.length > 0 && h("p", { class: "apoio" },
+  janela({ titulo: contaEmTexto(i), campos: [aConta(i), meus.length > 0 && h("p", { class: "apoio" },
     meus.map((l) => { const m = movimento(l, i.conta_id); return `${m.nome} de ${ddmm(l.data)}: vale por ${diasDe(l.data)} dos ${n} dias. `; }), i.rendeu !== null && `Na média do mês, havia ${brl(i.medio)} aplicados, e a porcentagem é sobre esse valor.`)] });
 }
 
@@ -67,7 +69,7 @@ function janelaInformar() {
   ver();
   janela({
     titulo: `Saldo em ${dia1(dados.seguinte)}`,
-    campos: [h("p", { class: "apoio" }, "O saldo de cada investimento no começo do dia. Ele também vira a abertura do mês em Contas."), linhas.map(({ i, el }) => campo(`${deQuem(i)} (aplicado: ${brl(i.aplicado)})`, el)), nota],
+    campos: [h("p", { class: "apoio" }, "O saldo de cada investimento no começo do dia. Ele também vira a abertura do mês em Contas."), linhas.map(({ i, el }) => campo([contaNaTela(i), ` (aplicado: ${brl(i.aplicado)})`], el)), nota],
     async salvar() {
       const saldos = linhas.filter((x) => x.el.value && centavos(x.el.value) !== x.i.final).map(({ i, el }) => ({ ...(i.conta_id ? { conta_id: i.conta_id } : { banco: i.banco }), saldo: centavos(el.value) }));
       if (!saldos.length) { linhas[0].el.focus(); throw new Error("Digite o saldo de pelo menos um investimento."); }
@@ -80,7 +82,7 @@ function janelaInformar() {
 
 /** O que falta para apurar o mês: o saldo do começo ou o do fim. */
 function falta() {
-  const semInicio = dados.itens.filter((i) => !i.inicial_certo), semFim = dados.itens.filter((i) => i.final === null), nomes = (l) => (l.length > 3 ? `${l.length} investimentos` : l.map(deQuem).join(", "));
+  const semInicio = dados.itens.filter((i) => !i.inicial_certo), semFim = dados.itens.filter((i) => i.final === null), nomes = (l) => (l.length > 3 ? `${l.length} investimentos` : l.map((i) => contaEmTexto(i)).join(", "));
   return [semInicio.length > 0 && h("p", { class: "apoio" }, `Falta o saldo de ${dia1(mes)} de ${nomes(semInicio)}. Informe no mês anterior para apurar este.`),
     semFim.length > 0 && h("p", { class: "apoio" }, semFim.length < dados.itens.length ? `Falta o saldo de ${dia1(dados.seguinte)} de ${nomes(semFim)}. O rendimento acima é só dos que já têm.` : `O rendimento de ${nomeDoMes(mes)} aparece quando você informar o saldo de ${dia1(dados.seguinte)}.`),
     h("button", { class: semFim.length ? "btn primary" : "btn", "data-foco": "informar-saldos", onclick: janelaInformar }, semFim.length ? `Informar saldo de ${dia1(dados.seguinte)}` : `Corrigir saldo de ${dia1(dados.seguinte)}`)];
@@ -88,7 +90,7 @@ function falta() {
 
 function umInvestimento(i) {
   const pronto = i.rendeu !== null;
-  return h("li", {}, h("button", { class: "linha", "data-foco": `investimento-${i.conta_id ?? i.banco}`, onclick: () => janelaDoInvestimento(i) }, h("b", {}, deQuem(i)),
+  return h("li", {}, h("button", { class: "linha", "data-foco": `investimento-${i.conta_id ?? i.banco}`, onclick: () => janelaDoInvestimento(i) }, h("b", {}, contaNaTela(i)),
     h("span", { class: `valor ${(pronto && cor(i.rendeu)) || ""}` }, pronto ? sinal(i.rendeu) : brl(i.aplicado)),
     h("small", {}, pronto ? [h("span", {}, `Aplicado: ${brl(i.aplicado)}`), i.taxa !== null && h("span", {}, `${pct(i.taxa)} no mês`)] : [h("span", {}, `Saldo em ${dia1(mes)}: ${brl(i.inicial)}`), h("span", {}, "Rendimento a apurar")])));
 }

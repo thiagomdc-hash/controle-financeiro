@@ -5,7 +5,7 @@ from . import datas, historico, regras
 from .banco import gravar
 from .regras import Recusa
 
-QUEM = ("nome", "titular", "instituicao", "apelido")
+QUEM = ("nome", "titular", "instituicao", "apelido", "numero")
 
 
 def _investimentos(con, usuario: int) -> list[dict]:
@@ -53,7 +53,7 @@ def _apurar(con, usuario: int, i: dict, mes: str, desde: str) -> tuple[dict, Fra
     dias = lambda d: Fraction(fim.day - int(d[8:]) + 1, fim.day)  # a parte do mês em que o dinheiro ficou aplicado
     soma, medio = dict(aporte=0, resgate=0, entre=0), (inicial or 0) * dias(dia)
     for l in regras.listar_lancamentos(con, usuario, mes, i["conta_id"], situacao="realizado", limite=10**6)["itens"] if i["conta"] else []:
-        if l["tipo"] == "transferencia" or l["terceiro"]:  # receita, gasto e ajuste na própria conta fazem parte do que ela rendeu
+        if l["tipo"] == "transferencia" or l["terceiro"] or l["movimento"]:  # dividendo, gasto e ajuste na própria conta fazem parte do que ela rendeu
             soma[l["movimento"] or ("resgate" if l["terceiro"] else "entre")] += l["valor"]
             medio += l["valor"] * dias(l["data"])
     final = i["aberturas"].get(historico.seguinte(mes))
@@ -95,7 +95,7 @@ def ver(con, usuario: int, mes: str) -> dict:
         rendeu=rendeu if prontos else None, medio=round(medio), taxa=_taxa(rendeu, medio) if prontos else None)
     nossas = {i["conta_id"] for i in lista if i["conta_id"]}
     lancamentos = [l for l in regras.listar_lancamentos(con, usuario, mes, situacao="realizado", limite=10**6)["itens"]
-                   if (l["tipo"] == "transferencia" and {l["conta_id"], l["outra_conta_id"]} & nossas) or (l["terceiro"] and l["conta_id"] in nossas)]
+                   if (l["tipo"] == "transferencia" and {l["conta_id"], l["outra_conta_id"]} & nossas) or ((l["terceiro"] or l["movimento"]) and l["conta_id"] in nossas)]
     atual = datas.hoje().isoformat()[:7]
     return dict(mes=mes, meses=[m for m in historico._sequencia({inicio, atual})], seguinte=historico.seguinte(mes), itens=itens, total=total,
                 faltam=[a["nome"] for a in itens if a["rendeu"] is None], lancamentos=lancamentos)

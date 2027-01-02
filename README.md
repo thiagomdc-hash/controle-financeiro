@@ -69,6 +69,11 @@ Sem a chave, essa parte fica desligada e o resto funciona igual.
 ### Atualizar
 Na stack, use **Pull and redeploy**. Se a versão nova mudar o banco, o app faz uma cópia antes.
 
+## Compartilhar com outra pessoa
+Em **Ajustes > Quem usa esta base**, toque em **Convidar** e escreva o Gmail da pessoa. Ela entra com o próprio Google e vê a mesma base. Escolha entre **Lança e edita** e **Só vê**. Só quem criou a base convida pessoas, liga bancos e apaga o histórico. Tirar o acesso vale na hora.
+
+Não é preciso mexer em `EMAILS_PERMITIDOS`. Se o login do Google ainda estiver em modo de teste, inclua o Gmail da pessoa também nos usuários de teste, no Google Cloud.
+
 ## Trazer saldos antigos
 Em **Contas > Histórico de saldos**, envie uma planilha do Excel com as colunas Data, Banco, Conta corrente e Investimentos. O saldo de cada linha é o da abertura do mês, no dia 1º. Depois, é só digitar o saldo de cada mês. Regras em [docs/plano-historico.md](docs/plano-historico.md).
 

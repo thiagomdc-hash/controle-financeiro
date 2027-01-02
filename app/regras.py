@@ -77,7 +77,7 @@ def nome_sql(c: str, sempre: str = "0") -> str:
 def _contas(con, usuario, filtro="", *valores) -> list[dict]:
     """Conta ligada a um banco do histórico parte da última abertura do mês que já chegou. As outras, do saldo inicial."""
     return [_conta_publica(c) for c in con.execute(f"""
-        SELECT c.*, {nome_sql("c")} AS nome_completo, a.saldo AS abertura_saldo, coalesce(a.saldo, c.saldo_inicial) + coalesce((SELECT sum(l.valor) FROM lancamentos l
+        SELECT c.*, {nome_sql("c")} AS nome_completo, (SELECT count(*) FROM lancamentos u JOIN contas uc ON uc.id=u.conta_id WHERE uc.usuario_id=c.usuario_id AND uc.grupo=c.grupo AND u.excluido_em IS NULL) AS usos, a.saldo AS abertura_saldo, coalesce(a.saldo, c.saldo_inicial) + coalesce((SELECT sum(l.valor) FROM lancamentos l
             WHERE l.usuario_id=c.usuario_id AND l.conta_id=c.id AND l.situacao='realizado' AND l.excluido_em IS NULL
             AND l.data >= coalesce(c.abertura_mes || '-01', '')), 0) AS saldo
         FROM (SELECT *, (SELECT max(mes) FROM saldos_mensais s WHERE s.usuario_id=contas.usuario_id AND s.banco=contas.banco AND s.parte=contas.parte
@@ -198,7 +198,7 @@ def _mudancas(lista: list[str], inicio: str) -> str:
 def _conta_publica(c) -> dict:
     return dict(nome=c["nome_completo"], titulo=c["nome"], grupo=c["grupo"] or c["id"], parte=c["parte"]) | {k: c[k] for k in ("id", "tipo", "saldo_inicial", "data_inicial", "saldo", "agencia", "numero")} | ficha(c) | {
         "dia_a_dia": bool(c["dia_a_dia"]), "arquivada": bool(c["arquivada_em"]),
-        "ja_conectada": None if c["ja_conectada"] is None else bool(c["ja_conectada"]), "banco": c["banco"],
+        "usos": c["usos"], "ja_conectada": None if c["ja_conectada"] is None else bool(c["ja_conectada"]), "banco": c["banco"],
         "abertura": c["abertura_mes"] and dict(mes=c["abertura_mes"], saldo=c["abertura_saldo"])}
 
 
@@ -339,6 +339,22 @@ def arquivar_conta(con, usuario, id_, arquivar: bool) -> dict:
     return _conta_por_id(con, usuario, id_)
 
 
+def excluir_conta(con, usuario, id_) -> None:
+    """Só sai a conta sem lançamentos, com todos os tipos. A lixeira dela sai junto. O histórico do banco continua guardado."""
+    with gravar(con):
+        _buscar(con, "contas", usuario, id_, "Conta")
+        c = _conta_por_id(con, usuario, id_)
+        if c["usos"]:
+            raise Recusa(f"{c['titulo']} tem {c['usos']} {'lançamento' if c['usos'] == 1 else 'lançamentos'}. Exclua os lançamentos antes ou arquive a conta.", 409)
+        do = "(SELECT id FROM contas WHERE usuario_id=? AND grupo=?)"
+        dela = (usuario, usuario, c["grupo"])
+        if cartao := con.execute(f"SELECT nome FROM cartoes WHERE usuario_id=? AND conta_id IN {do} ORDER BY id", dela).fetchone():
+            raise Recusa(f"Esta conta paga o cartão {cartao['nome']}. Antes, escolha outra conta no cartão.", 409)
+        con.execute(f"DELETE FROM lancamentos WHERE usuario_id=? AND (conta_id IN {do} OR transferencia_id IN (SELECT transferencia_id FROM lancamentos WHERE usuario_id=? AND conta_id IN {do}))",
+                    (*dela, usuario, usuario, c["grupo"]))
+        con.execute("DELETE FROM contas WHERE usuario_id=? AND grupo=?", (usuario, c["grupo"]))
+
+
 def ajustar_saldo(con, usuario, id_, saldo_real: int, pedido: str | None) -> dict:
     _centavos(saldo_real)
     with gravar(con):
@@ -359,8 +375,8 @@ def criar_categorias_iniciais(con, usuario) -> None:
 
 def listar_categorias(con, usuario) -> list[dict]:
     """`usos`: quantos lançamentos e compras no cartão têm a categoria, também os previstos. Compra parcelada conta uma vez."""
-    return [{k: c[k] for k in ("id", "nome", "cor", "tipo", "usos")} | {"arquivada": bool(c["arquivada_em"])} for c in con.execute("""
-        SELECT k.*, coalesce(u.usos, 0) AS usos FROM categorias k LEFT JOIN (SELECT categoria_id, count(*) AS usos FROM
+    return [{k: c[k] for k in ("id", "nome", "cor", "tipo", "usos")} | {"arquivada": bool(c["arquivada_em"]), "rende": c["tipo"] == "receita" and bool(c["rende"])} for c in con.execute(f"""
+        SELECT k.*, {RENDE} AS rende, coalesce(u.usos, 0) AS usos FROM categorias k LEFT JOIN (SELECT categoria_id, count(*) AS usos FROM
             (SELECT categoria_id FROM lancamentos WHERE usuario_id=? AND excluido_em IS NULL UNION ALL SELECT categoria_id FROM compras WHERE usuario_id=? AND excluido_em IS NULL)
             GROUP BY categoria_id) u ON u.categoria_id=k.id
         WHERE k.usuario_id=? ORDER BY k.tipo, k.id""", (usuario, usuario, usuario))]
@@ -425,7 +441,7 @@ def excluir_categoria(con, usuario, id_) -> None:
 
 def _inserir(con, usuario, conta, tipo, valor, data, situacao, descricao, categoria=None, transferencia=None, pedido=None, vencimento=None, lancado_em=None, agendado=False) -> int:
     return con.execute(
-        "INSERT INTO lancamentos (usuario_id,conta_id,tipo,valor,data,situacao,descricao,categoria_id,transferencia_id,pedido,vencimento,lancado_em,agendado) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "INSERT INTO lancamentos (usuario_id,conta_id,tipo,valor,data,situacao,descricao,categoria_id,transferencia_id,pedido,vencimento,lancado_em,agendado,autor_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,autor())",
         (usuario, conta, tipo, valor, data, situacao, descricao, categoria, transferencia, pedido, data if situacao == "previsto" and not agendado else vencimento, lancado_em or datas.hoje().isoformat(), int(agendado))).lastrowid
 
 
@@ -672,13 +688,16 @@ def limpar_excluidos(con) -> None:
 
 
 DE_TRANSFERENCIA = "l.tipo='transferencia'"
+# Receita que nasceu do próprio investimento. Qualquer outra que entra nele é dinheiro novo, um aporte. Sem categoria, continua como rendimento
+RENDE = "(" + " OR ".join(f"normalizar(k.nome) LIKE '%{p}%'" for p in ("juro", "dividend", "provento", "rendiment")) + ")"
 # A finalidade da transferência sai dos tipos das duas contas: a pessoa não escolhe, e ela nunca contradiz o que aconteceu
 _DE, _PARA = "(CASE WHEN l.valor<0 THEN c.tipo ELSE oc.tipo END)", "(CASE WHEN l.valor<0 THEN oc.tipo ELSE c.tipo END)"
 _CONSULTA = f"""SELECT l.id, l.tipo, l.valor, l.data, l.situacao, l.descricao, l.terceiro, l.conta_id, {nome_sql("c", DE_TRANSFERENCIA)} AS conta,
   l.categoria_id, k.nome AS categoria, k.cor AS cor, o.conta_id AS outra_conta_id, {nome_sql("oc", DE_TRANSFERENCIA)} AS outra_conta,
-  CASE WHEN l.tipo<>'transferencia' THEN NULL WHEN {_DE}={_PARA} THEN 'entre' WHEN {_PARA}='investimento' THEN 'aporte' WHEN {_DE}='investimento' THEN 'resgate'
+  CASE WHEN l.tipo='receita' AND c.tipo='investimento' AND k.id IS NOT NULL AND NOT {RENDE} THEN 'aporte' WHEN l.tipo<>'transferencia' THEN NULL WHEN {_DE}={_PARA} THEN 'entre' WHEN {_PARA}='investimento' THEN 'aporte' WHEN {_DE}='investimento' THEN 'resgate'
     WHEN {_PARA}='poupanca' THEN 'guardado' WHEN {_DE}='poupanca' THEN 'reserva' ELSE 'entre' END AS movimento,
-  l.reembolso, l.cartao_id, ct.nome AS cartao, l.fatura, NULL AS compra_id, NULL AS parcela, NULL AS vezes, NULL AS vence, NULL AS data_da_compra, NULL AS valor_da_compra, l.vencimento, l.lancado_em, l.agendado
+  l.reembolso, l.cartao_id, ct.nome AS cartao, l.fatura, NULL AS compra_id, NULL AS parcela, NULL AS vezes, NULL AS vence, NULL AS data_da_compra, NULL AS valor_da_compra, l.vencimento, l.lancado_em, l.agendado,
+  (SELECT nome FROM usuarios WHERE id=coalesce(l.autor_id, l.usuario_id)) AS autor
   FROM lancamentos l JOIN contas c ON c.id=l.conta_id
   LEFT JOIN categorias k ON k.id=l.categoria_id
   LEFT JOIN cartoes ct ON ct.id=l.cartao_id
@@ -689,7 +708,8 @@ _CONSULTA = f"""SELECT l.id, l.tipo, l.valor, l.data, l.situacao, l.descricao, l
 PARCELAS = """SELECT x.id, 'gasto' AS tipo, -p.valor AS valor, p.data, CASE WHEN p.data<=? THEN 'realizado' ELSE 'previsto' END AS situacao, x.descricao, '' AS terceiro, NULL AS conta_id, NULL AS conta,
   x.categoria_id, k.nome AS categoria, k.cor AS cor, NULL AS outra_conta_id, NULL AS outra_conta, NULL AS movimento,
   0 AS reembolso, x.cartao_id, ct.nome AS cartao, p.fatura, x.id AS compra_id, p.numero AS parcela, x.vezes, min(p.fatura || '-' || printf('%02d', ct.vence), date(p.fatura || '-01', '+1 month', '-1 day')) AS vence,
-  x.data AS data_da_compra, x.valor AS valor_da_compra, NULL AS vencimento, x.lancado_em, 0 AS agendado
+  x.data AS data_da_compra, x.valor AS valor_da_compra, NULL AS vencimento, x.lancado_em, 0 AS agendado,
+  (SELECT nome FROM usuarios WHERE id=coalesce(x.autor_id, x.usuario_id)) AS autor
   FROM parcelas p JOIN compras x ON x.id=p.compra_id JOIN cartoes ct ON ct.id=x.cartao_id LEFT JOIN categorias k ON k.id=x.categoria_id
   WHERE x.usuario_id=? """
 
@@ -699,7 +719,7 @@ def _lancamento_por_id(con, usuario, id_) -> dict:
 
 
 def listar_lancamentos(con, usuario, mes=None, conta=None, categoria=None, busca="", situacao=None, limite=100, pular=0, cartoes=False, cartao=None, ordem="data") -> dict:
-    """`cartoes`: junta as parcelas do cartão. Quem soma saldo de conta não pede, porque elas não passam pela conta."""
+    """`conta`: uma ou várias. `cartoes`: junta as parcelas do cartão. Quem soma saldo de conta não pede, porque elas não passam pela conta."""
     sql, valores = _CONSULTA + "AND l.excluido_em IS NULL ", [usuario]
     nas, das = PARCELAS + "AND x.excluido_em IS NULL ", [datas.hoje().isoformat(), usuario]
     if mes:
@@ -710,8 +730,9 @@ def listar_lancamentos(con, usuario, mes=None, conta=None, categoria=None, busca
         sql, nas = sql + "AND l.data BETWEEN ? AND ? ", nas + "AND p.data BETWEEN ? AND ? "
         valores, das = valores + limites, das + limites
     if conta:
-        sql += "AND l.conta_id=? "
-        valores.append(conta)
+        varias = conta if isinstance(conta, list) else [conta]
+        sql += f"AND l.conta_id IN ({','.join('?' * len(varias))}) "
+        valores.extend(varias)
     else:  # sem filtro de conta, a transferência aparece uma vez, pela saída
         sql += "AND NOT (l.tipo='transferencia' AND l.valor>0) "
     if cartao:

@@ -24,7 +24,7 @@ export function agenda(itens, { hoje, mes, grupo, naConta, filtrado, ver }) {
   const linha = (x) => {
     const s = situacaoDe(x), nome = ver.nome(x), falta = !["pago", "cartao"].includes(s);
     return h("li", { class: `it s-${s}` }, h("button", { "data-foco": `l${x.tipo === "fatura" ? `f${x.cartao_id}-${x.fatura}` : x.compra_id ? `c${x.id}-${x.parcela}` : x.id}`, onclick: () => ver.abrir(x), ...(falta && { "aria-label": ver.rotulo(x) }) }, desenhoDa(s),
-      h("span", { class: "nome-a" }, h("b", {}, nome), h("small", { class: "sit-t" }, dizSituacao(x))), h("span", { class: "cat-a" }, ver.categoria(x)), h("span", { class: "de-a" }, ver.onde(x)),
+      h("span", { class: "nome-a" }, h("b", {}, nome), h("small", { class: "sit-t" }, dizSituacao(x), ver.autor?.(x) && `, ${ver.autor(x)}`)), h("span", { class: "cat-a" }, ver.categoria(x)), h("span", { class: "de-a" }, ver.onde(x)),
       h("span", { class: `valor-a ${ver.tom(x)}` }, ver.valor(x)), h("span", { class: "apos-a" }, x.saldo_apos !== null && !naConta && brl(x.saldo_apos))));
   };
   return h("div", { class: "agenda" }, h("div", { class: "cab-a", "aria-hidden": "true" }, ["Dia", "Lançamento", "Categoria", "Conta ou cartão", "Valor", naConta ? "" : "Saldo após"].map((t) => h("span", {}, t))),

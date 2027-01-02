@@ -5,7 +5,7 @@ from datetime import date, timedelta
 
 import pytest
 
-from testes.test_navegador import aviso, expect, foto, incluir_conta, itens, lancar, pagina, por_dia_lancado, servidor  # noqa: F401
+from testes.test_navegador import abrir_conta, aviso, expect, foto, incluir_conta, itens, lancar, pagina, por_dia_lancado, servidor  # noqa: F401
 from testes.test_navegador_abertura import historia
 from testes.test_navegador_agenda import encher_mes
 from testes.test_navegador_cartoes import cadastrar, mesa, nova  # noqa: F401
@@ -82,6 +82,7 @@ def test_janelas_respeitam_os_valores_escondidos(pagina):
     lancar(p, "4321", "Padaria")
     p.get_by_role("button", name="Esconder os valores").click()
     p.goto("/#contas")
+    abrir_conta(p, "Banco Azul")
     p.get_by_role("button", name="Ajustar saldo: Banco Azul").click()
     campo = p.get_by_role("dialog").locator("input").first
     assert campo.get_attribute("type") == "password"

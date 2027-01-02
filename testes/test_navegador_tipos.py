@@ -2,7 +2,7 @@
 import pytest
 
 from testes.test_historico import dia, planilha
-from testes.test_navegador import abrir, aviso, expect, foto, incluir_conta, pagina, saldo, servidor  # noqa: F401
+from testes.test_navegador import abrir_conta, abrir, dono_escolhido, escolher_conta, aviso, expect, foto, incluir_conta, pagina, saldo, servidor  # noqa: F401
 from testes.test_navegador_bancos import banco
 from testes.test_navegador_cadastro import conta
 from testes.test_navegador_historico import cabe, enviar
@@ -28,14 +28,22 @@ def tipos(p, linha):
     return [t.split("\n") for t in p.locator(".cad:not(.titulos)").nth(linha).locator(".tipos li").all_inner_texts()]
 
 
+def campo_da_conta(j, nome, rotulo):
+    return j.get_by_role("combobox", name=f"{nome} " + dict(De="de origem", Para="de destino")[rotulo], exact=True)
+
+
 def lado(j, rotulo, conta_, tipo):
-    j.get_by_role("combobox", name=rotulo, exact=True).select_option(label=conta_)
-    j.get_by_label("Tipo de conta " + dict(De="de origem", Para="de destino")[rotulo]).select_option(label=tipo)
+    """`conta_`: "Itaú, Ana" é a conta da Ana no Itaú. Só o banco, quando ele tem uma conta só."""
+    banco_, _, de_quem = conta_.partition(", ")
+    for nome, valor in (("Banco", banco_), ("Conta", de_quem), ("Tipo de conta", tipo)):
+        if valor:
+            campo_ = campo_da_conta(j, nome, rotulo)
+            escolher_conta(campo_, valor) if nome == "Conta" else campo_.select_option(label=valor)
 
 
 def escolhido(j, rotulo):
-    nomes = [j.get_by_role("combobox", name=rotulo, exact=True), j.get_by_label("Tipo de conta " + dict(De="de origem", Para="de destino")[rotulo])]
-    return [n.evaluate("s => s.selectedOptions[0].textContent") for n in nomes]
+    banco_, de_quem, tipo = [dono_escolhido(campo_da_conta(j, n, rotulo)) for n in ("Banco", "Conta", "Tipo de conta")]
+    return [f"{banco_}, {de_quem}", tipo]
 
 
 def por_dialogo(p, de, para, valor):
@@ -84,7 +92,7 @@ def test_incluir_com_os_tres_tipos_e_transferir(cadastro):
     expect(j.locator(".depois li").first).to_contain_text(f"{R}5.000,00 → {R}4.500,00")
     j.get_by_role("button", name="Inverter").click()
     j.get_by_role("button", name="Transferir").click()
-    expect(aviso(p)).to_contain_text("de Nubank, Ana: Conta corrente para Nubank, Ana: Investimento")
+    expect(aviso(p)).to_contain_text("de Nubank A: Conta corrente para Nubank A: Investimento")
     assert tipos(p, 1) == [["Conta corrente", R + "1.500,00"], ["Poupança", R + "0,00"], ["Investimento", R + "5.500,00"]]
     assert saldo(p) == antes
     aviso(p).get_by_role("button", name="Desfazer").click()
@@ -95,7 +103,9 @@ def test_incluir_com_os_tres_tipos_e_transferir(cadastro):
         foto(p, f"tipos-lista-{largura}")
     p.goto("/#lancamentos")
     p.get_by_role("button", name="Incluir lançamento").click()
-    assert "Nubank, Ana: Investimento" in p.get_by_role("dialog").get_by_label("Conta").locator("option").all_inner_texts()
+    j = p.get_by_role("dialog")
+    j.get_by_role("combobox", name="Banco", exact=True).select_option(label="Nubank")
+    assert "Investimento" in j.get_by_role("combobox", name="Tipo de conta", exact=True).locator("option").all_inner_texts()
 
 
 def test_transferir_em_conta_da_planilha(cadastro):
@@ -113,7 +123,7 @@ def test_transferir_em_conta_da_planilha(cadastro):
     assert tipos(p, 0)[1] == ["Investimento", R + "50.400,00"] and tipos(p, 1) == [["Conta corrente", R + "900,00"]]
     p.get_by_role("button", name="Voltar").click()
     expect(p.locator("main .hero")).to_have_text("R$53.000,00")  # a abertura informada não muda
-    expect(p.locator(".mc").filter(has_text="Itaú | Ana")).to_contain_text(f"Agora: {R}52.100,00")
+    expect(p.locator(".mc").filter(has_text="Itaú A")).to_contain_text(f"Agora: {R}52.100,00")
     cabe(p)
     p.goto("/#hoje")
     expect(p.get_by_role("link", name="Escolher o que entra em Hoje")).to_be_visible()
@@ -138,7 +148,8 @@ def test_lancamento_pergunta_o_tipo_e_hoje_acompanha(cadastro):
         if not para:
             j.get_by_role("button", name="Salvar").click()
             expect(j.locator(".erro")).to_have_text("Escolha para onde vai o dinheiro.")
-            j.get_by_role("combobox", name="Para", exact=True).select_option(label="Itaú, Ana")
+            campo_da_conta(j, "Banco", "Para").select_option(label="Itaú")
+            escolher_conta(campo_da_conta(j, "Conta", "Para"), "Ana")
             j.get_by_role("button", name="Salvar").click()
             expect(j.locator(".erro")).to_have_text("Escolha o tipo da conta que recebe o dinheiro.")
             return j.get_by_role("button", name="Cancelar").click()
@@ -153,7 +164,7 @@ def test_lancamento_pergunta_o_tipo_e_hoje_acompanha(cadastro):
     expect(j).to_have_count(0)
     expect(hero).to_have_text("R$1.900,00")
     feito = p.locator("main li").filter(has_text="Aporte")
-    expect(feito).to_contain_text("para Itaú | Bruno: Investimento")
+    expect(feito).to_contain_text("para Itaú B: Investimento")
     abrir(p, "Últimos lançamentos")
     feito.locator("button").click()  # era para a conta corrente: corrige pelo próprio lançamento
     assert (escolhido(j, "De"), escolhido(j, "Para")) == (["Itaú, Ana", "Conta corrente"], ["Itaú, Bruno", "Investimento"])
@@ -198,15 +209,17 @@ def test_sem_historico_tambem_transfere_e_arquiva(pagina):
     p = pagina
     incluir_conta(p, "Banco Azul", "100000")
     incluir_conta(p, "Bolso", "0", tipo="Carteira")
+    abrir_conta(p, "Bolso")
     p.get_by_role("button", name="Transferir: Bolso").click()
     j = p.get_by_role("dialog", name="Transferir")
-    expect(j.get_by_role("combobox", name="De", exact=True).locator("option:checked")).to_have_text("Bolso")
+    expect(campo_da_conta(j, "Banco", "De").locator("option:checked")).to_have_text("Bolso")
     expect(j.get_by_label("Tipo de conta de origem")).to_be_hidden()  # dinheiro em espécie não tem tipo
     j.get_by_role("button", name="Inverter").click()
     j.get_by_label("Valor em reais").press_sequentially("2500")
     j.get_by_role("button", name="Transferir").click()
     expect(j).to_have_count(0)
     expect(p.locator("main li").filter(has_text="Bolso")).to_contain_text(R + "25,00")
+    abrir_conta(p, "Bolso")
     p.get_by_role("button", name="Editar: Bolso").click()
     e = p.get_by_role("dialog", name="Editar conta")
     e.get_by_role("button", name="Arquivar").click()
@@ -236,7 +249,7 @@ def test_conta_de_terceiro(pagina):
     j.get_by_label("Valor em reais").press_sequentially("20000")
     expect(j.get_by_label("Categoria")).to_be_hidden()
     j.get_by_label("Conta de terceiro").check()
-    expect(j.get_by_role("combobox", name="Para", exact=True)).to_be_hidden()
+    expect(campo_da_conta(j, "Banco", "Para")).to_be_hidden()
     expect(j.get_by_label("Para quem foi enviado")).to_be_focused()
     expect(j).to_contain_text("O dinheiro sai das suas contas e conta nos gastos do mês")
     j.get_by_role("button", name="Salvar").click()

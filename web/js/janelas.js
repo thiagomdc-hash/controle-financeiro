@@ -2,10 +2,10 @@
 import { camposDaConta } from "./banco.js";
 import { comCalendario } from "./campos.js";
 import { janelaCartao } from "./cartoes.js";
-import { contasAtivas, descartar, estado, mudar, salvarNovo } from "./estado.js";
+import { contasAtivas, descartar, estado, mudar, podeMudar, salvarNovo } from "./estado.js";
 import { parcelar, proximo, vencimento } from "./fatura.js";
 import { campoSituacao } from "./situacao.js";
-import { gravarTransferencia, secaoDeTipos, trocaDeContas } from "./tipos.js";
+import { contaPorId, escolhaDeConta, gravarTransferencia, quemRecebe, secaoDeTipos, trocaDeContas, textoPorId } from "./tipos.js";
 import { $, api, avisar, brl, centavos, ddmm, diasEntre, h, nomeDoMes, partes, plural, somarMes, valoresEscondidos } from "./util.js";
 
 let focoAoVoltar = null, tela = "";
@@ -20,7 +20,12 @@ export function devolverFoco() {
 }
 
 /** `salvar` lança erro para manter a janela aberta com a mensagem. */
-export function janela({ titulo, campos, salvar, rotulo = "Salvar", excluir, solida, larga, marca }) {
+/** `noAparelho`: o que ainda não foi enviado. Quem só vê abre as outras janelas sem poder mudar nada. */
+export function janela({ titulo, campos, salvar, rotulo = "Salvar", excluir, solida, larga, marca, noAparelho }) {
+  if (!podeMudar() && !noAparelho) {
+    if (salvar) { campos = h("fieldset", { class: "travado", disabled: true }, campos); titulo = titulo.replace(/^Editar/, "Ver"); }
+    salvar = excluir = null;
+  }
   focoAoVoltar = document.activeElement?.dataset?.foco || focoAoVoltar;
   tela = location.hash;
   let salvando = false;
@@ -155,8 +160,8 @@ export function janelaLancamento({ l, pendente, tipo: comecaEm } = {}) {
     categoria.value = nova.id; daPessoa.add(categoria); dica.textContent = "";
   }) }, "Nova categoria");
   const blocoCategoria = h("div", {}, h("div", { class: "pair nova" }, campo("Categoria", categoria), !estado.semRede && novaCategoria), dica);
-  const contaDoGasto = escolha(contas, base.conta_id), cartao = h("select", {}), vezes = h("select", { class: "grade seis" }, Array.from({ length: 23 }, (_, k) => h("option", { value: k + 2 }, k + 2, h("span", {}, " vezes"))));
-  const daConta = h("div", {}, !l && h("p", { class: "apoio nota" }, "Débito, Pix, boleto ou dinheiro."), campo("Conta", contaDoGasto)), blocoVezes = campo("Parcelas", vezes), doCartao = h("div", {}), campoCartao = campo("Cartão", cartao);
+  const deFora = !l && !pendente, contaDoGasto = escolhaDeConta({ conta_id: base.conta_id, nova: deFora }), cartao = h("select", {}), vezes = h("select", { class: "grade seis" }, Array.from({ length: 23 }, (_, k) => h("option", { value: k + 2 }, k + 2, h("span", {}, " vezes"))));
+  const daConta = h("div", {}, !l && h("p", { class: "apoio nota" }, "Débito, Pix, boleto ou dinheiro."), contaDoGasto), blocoVezes = campo("Parcelas", vezes), doCartao = h("div", {}), campoCartao = campo("Cartão", cartao);
   const cadastrar = h("button", { type: "button", class: "link novo", onclick: () => janelaCartao(null, (id) => { listarCartoes(id); ver(); }) }, "Cadastrar cartão");
   function listarCartoes(id) {
     const lista = estado.cartoes.filter((c) => !c.arquivado || c.id === base.cartao_id);
@@ -172,13 +177,15 @@ export function janelaLancamento({ l, pendente, tipo: comecaEm } = {}) {
   // receita: de onde veio
   const origem = h("select", {}, h("option", { value: "", disabled: !(l && !base.categoria_id) }, l && !base.categoria_id ? "Não informado" : "Escolha"), origens.map((c) => h("option", { value: c.id }, c.nome)), h("option", { value: REEMBOLSO }, "Reembolso"));
   origem.value = base.reembolso ? REEMBOLSO : ehReceita ? base.categoria_id ?? "" : "";
-  const devolve = escolha(gastos, base.reembolso ? base.categoria_id : null, "Escolha"), blocoDevolve = campo("Devolve um gasto de", devolve), contaDaReceita = escolha(contas, base.conta_id), explica = h("p", { class: "apoio nota" });
-  const receita = h("div", {}, h("div", { class: "pair" }, campo("De onde veio", origem), campo("Entra em", contaDaReceita)), explica, blocoDevolve);
+  const devolve = escolha(gastos, base.reembolso ? base.categoria_id : null, "Escolha"), blocoDevolve = campo("Devolve um gasto de", devolve), contaDaReceita = escolhaDeConta({ titulo: "Entra em", qual: "que recebe", conta_id: base.conta_id, nova: deFora }), explica = h("p", { class: "apoio nota" });
+  // com internet, a conta e o tipo são dois campos. Sem ela, só as contas que o aparelho conhece
+  const recebe = !estado.semRede && quemRecebe({ conta_id: base.conta_id, nova: deFora, aoMudar: () => { const id = recebe.conta_id(); if (id) contaDoGasto.value = sai.value = id; ver(); } });
+  const receita = h("div", {}, campo("De onde veio", origem), explica, blocoDevolve, recebe ? recebe.el : contaDaReceita);
 
   // transferência. Com internet, escolhe também o tipo de cada lado. Sem ela, só as contas que o aparelho conhece
-  const sai = escolha(contas, base.conta_id), destino = escolha(contas, base.destino_id ?? contas.find((c) => String(c.id) !== sai.value)?.id);
+  const sai = escolhaDeConta({ titulo: "De", qual: "de origem", conta_id: base.conta_id, nova: deFora }), destino = escolhaDeConta({ titulo: "Para", qual: "de destino", conta_id: base.destino_id ?? contas.find((c) => String(c.id) !== sai.value)?.id });
   const troca = !estado.semRede && trocaDeContas({ valor, data, corrigindo: Boolean(l), terceiro: base.terceiro, aoMudar: () => { ver(); sugerir(); }, ...((base.tipo === "transferencia" || base.terceiro) && { de_id: base.conta_id, para_id: base.destino_id }) });
-  const transferencia = troca ? troca.el : h("div", { class: "pair" }, campo("De", sai), campo("Para", destino));
+  const transferencia = troca ? troca.el : h("div", {}, sai, destino);
   /** O que vai para a conta de um terceiro é gasto: tem categoria. */
   const comoGasto = () => tipo === "gasto" || (tipo === "transferencia" && Boolean(troca) && troca.terceiro());
   const noCartao = () => tipo === "gasto" && forma === "cartao";
@@ -189,9 +196,10 @@ export function janelaLancamento({ l, pendente, tipo: comecaEm } = {}) {
   function contaFicaria(id, sinal) {
     const c = contas.find((x) => String(x.id) === id), v = centavos(valor.value), aberta = c?.abertura?.mes;
     if (l || !v || c?.saldo === undefined) return "";
-    if (aberta && dia() < `${aberta}-01`) return `O saldo de ${c.nome} já parte da abertura de ${nomeDoMes(aberta)}, e não muda.`;
-    return `${c.nome}: ${brl(c.saldo)} → ${brl(c.saldo + sinal * v)}`;
+    if (aberta && dia() < `${aberta}-01`) return ["O saldo de ", contaPorId(c.id), ` já parte da abertura de ${nomeDoMes(aberta)}, e não muda.`];
+    return [contaPorId(c.id), `: ${brl(c.saldo)} → ${brl(c.saldo + sinal * v)}`];
   }
+  const efeito = () => recebe.efeito(l ? 0 : centavos(valor.value), dia(), origens.some((c) => String(c.id) === origem.value && c.rende));
   function explicarCartao() {
     const c = estado.cartoes.find((x) => String(x.id) === cartao.value), v = centavos(valor.value), q = modo === "vista" ? 1 : Number(vezes.value);
     if (!c) return [h("b", {}, "Nenhum cartão ainda"), "Cadastre um, com o dia do vencimento e o melhor dia de compra."];
@@ -223,7 +231,7 @@ export function janelaLancamento({ l, pendente, tipo: comecaEm } = {}) {
       : tr ? (!troca && futura ? [h("b", {}, "Fica previsto para essa data")] : [])
       : !feito ? [...datas.explicar(), linhas(devolvido)]
       : futura ? [h("b", {}, "Esta data ainda não chegou"), tipo === "receita" ? "Escolha A receber." : "Escolha Em aberto ou Agendado."]
-      : [h("b", {}, reembolso ? `Diminui os gastos de ${mes}` : `Conta ${receitaMesmo ? "nas receitas" : "nos gastos"} de ${mes}`), linhas(atraso && `${tipo === "receita" ? "Recebido" : "Pago"} ${atraso}.`, contaFicaria(tipo === "receita" ? contaDaReceita.value : contaDoGasto.value, tipo === "receita" ? 1 : -1), devolvido)];
+      : [h("b", {}, reembolso ? `Diminui os gastos de ${mes}` : `Conta ${receitaMesmo ? "nas receitas" : "nos gastos"} de ${mes}`), linhas(atraso && `${tipo === "receita" ? "Recebido" : "Pago"} ${atraso}.`, ...(tipo === "receita" && recebe ? efeito() : [contaFicaria(tipo === "receita" ? contaDaReceita.value : contaDoGasto.value, tipo === "receita" ? 1 : -1)]), devolvido)];
     resumo.replaceChildren(...h("div", {}, textos).childNodes);
   }
   function sugerir() {
@@ -240,13 +248,18 @@ export function janelaLancamento({ l, pendente, tipo: comecaEm } = {}) {
   if (l || pendente) daPessoa.add(ehReceita || base.reembolso ? origem : categoria);
   for (const el of [categoria, origem]) el.addEventListener("change", () => { daPessoa.add(el); dica.textContent = ""; });
   // a conta escolhida continua a mesma quando a pessoa troca o tipo
-  for (const el of [contaDoGasto, contaDaReceita, sai]) el.addEventListener("change", () => { for (const x of [contaDoGasto, contaDaReceita, sai]) x.value = el.value; });
+  for (const el of [contaDoGasto, contaDaReceita, sai]) el.addEventListener("change", () => {
+    if (!el.value) return; // a escolha ainda está pela metade
+    for (const x of [contaDoGasto, contaDaReceita, sai]) if (x !== el) x.value = el.value;
+    if (recebe) recebe.por(el.value);
+  });
   for (const el of [valor, contaDoGasto, contaDaReceita, origem, devolve, cartao, vezes]) { el.addEventListener("input", ver); el.addEventListener("change", ver); }
   descricao.addEventListener("input", sugerir);
   const tipos = !l && opcoes("Tipo", ["gasto", "receita", "transferencia"].map((t) => [t, NOMES_DE_TIPO[t]]), tipo, (t) => { tipo = t; ver(); sugerir(); });
   ver();
 
   const falhar = (texto, el) => { el.focus(); throw new Error(texto); };
+  const faltaConta = (c) => { if (!c.value) { const [el, texto] = c.falta(); falhar(texto, el); } };
   /** Grava a transferência pelos tipos das contas. Devolve as pontas quando ela pode ir pelo caminho comum, que espera no aparelho. */
   async function salvarTroca(comum) {
     const { texto, ...pontas } = troca.ler(), { de, para, terceiro } = pontas, categoria_id = terceiro && categoria.value ? Number(categoria.value) : null;
@@ -272,22 +285,21 @@ export function janelaLancamento({ l, pendente, tipo: comecaEm } = {}) {
       const pontas = troca ? await salvarTroca(comum) : { conta_id: Number(sai.value), destino_id: Number(destino.value) };
       if (typeof pontas !== "object") return pontas;
       if (!pontas) return;
-      if (!pontas.conta_id) falhar("Escolha a conta.", sai);
-      if (!pontas.destino_id) falhar("Escolha a conta de destino.", destino);
-      if (pontas.conta_id === pontas.destino_id) falhar("Escolha duas contas diferentes.", destino);
+      if (!troca) { faltaConta(sai); faltaConta(destino); }
+      if (pontas.conta_id === pontas.destino_id) falhar("Escolha duas contas diferentes.", destino.querySelector("select"));
       corpo = { ...comum, ...pontas, categoria_id: null };
     } else if (tipo === "receita") {
       const reembolso = origem.value === REEMBOLSO, escolhida = reembolso ? devolve.value : origem.value;
       if (!escolhida && !(l && !reembolso && !base.categoria_id)) falhar(reembolso ? "Escolha qual gasto foi devolvido." : "Escolha de onde veio.", reembolso ? devolve : origem);
-      if (!contaDaReceita.value) falhar("Escolha a conta.", contaDaReceita);
-      corpo = { ...comum, conta_id: Number(contaDaReceita.value), categoria_id: Number(escolhida) || null, reembolso };
+      if (!recebe) faltaConta(contaDaReceita);
+      corpo = { ...comum, ...(recebe ? recebe.ler() : { conta_id: Number(contaDaReceita.value) }), categoria_id: Number(escolhida) || null, reembolso };
     } else if (noCartao()) {
       if (!cartao.value) falhar("Cadastre um cartão para continuar.", cadastrar);
       if (comum.data > estado.hoje) falhar("A compra no cartão não pode ter data futura.", data);
       corpo = { ...comum, cartao_id: Number(cartao.value), vezes: modo === "vista" ? 1 : Number(vezes.value), categoria_id: Number(categoria.value) || null };
       if (comum.valor < corpo.vezes) falhar("O valor é baixo demais para dividir assim.", valor);
     } else {
-      if (!contaDoGasto.value) falhar("Escolha a conta.", contaDoGasto);
+      faltaConta(contaDoGasto);
       corpo = { ...comum, conta_id: Number(contaDoGasto.value), categoria_id: Number(categoria.value) || null };
       if (base.terceiro) corpo.terceiro = base.terceiro;
     }
@@ -297,11 +309,16 @@ export function janelaLancamento({ l, pendente, tipo: comecaEm } = {}) {
       await api("PUT", compra ? `compras/${l.compra_id}` : `lancamentos/${l.id}`, corpo);
       return mudar(() => {}, `${nome}: mudança salva`);
     }
-    await salvarNovo({ previsto: corpo.data > estado.hoje, ...corpo, tipo, pedido, ...(base.lancado_em && { lancado_em: base.lancado_em }) }, nome);
+    const novo = { previsto: corpo.data > estado.hoje, ...corpo, tipo, pedido, ...(base.lancado_em && { lancado_em: base.lancado_em }) };
+    if (corpo.entra) { // a conta ainda não tem este tipo: ele nasce com o dinheiro, e isso precisa de internet
+      const feito = await api("POST", "lancamentos", novo);
+      await mudar(() => {}, `${nome}: ${brl(comum.valor)}${feito.situacao === "previsto" ? ", a receber" : ""}`, () => api("DELETE", `lancamentos/${feito.id}`));
+    } else await salvarNovo(novo, nome);
     if (pendente) await descartar(pendente.pedido);
   }
 
   janela({
+    noAparelho: Boolean(pendente),
     titulo: compra ? "Editar compra no cartão" : l ? `Editar ${NOMES_DE_TIPO[tipo].toLowerCase()}` : pendente ? "Corrigir lançamento" : "Incluir lançamento",
     campos: [
       pendente && h("p", { class: "erro" }, pendente.erro), tipos, campo("Valor em reais", valor), campo("Descrição", descricao),
@@ -322,8 +339,8 @@ const excluirLancamento = (l) => mudar(() => api("DELETE", `lancamentos/${l.id}`
 export function pagamentoDeFatura(l) {
   janela({
     titulo: l.fatura ? "Pagamento de fatura" : "Ajuste de saldo",
-    campos: [h("p", { class: "apoio nota" }, l.fatura ? `${brl(-l.valor)} de ${l.conta}, ${l.situacao === "previsto" ? "agendado para" : "no dia"} ${ddmm(l.data)}. Cartão ${l.cartao}, fatura de ${nomeDoMes(l.fatura)}. Não conta como gasto de novo, porque as compras já contaram.`
-      : `${brl(l.valor)} em ${l.conta}, no dia ${ddmm(l.data)}. Não conta como gasto nem receita.`), diaLancado(l)],
+    campos: [h("p", { class: "apoio nota" }, l.fatura ? [`${brl(-l.valor)} de `, contaPorId(l.conta_id, l.conta), `, ${l.situacao === "previsto" ? "agendado para" : "no dia"} ${ddmm(l.data)}. Cartão ${l.cartao}, fatura de ${nomeDoMes(l.fatura)}. Não conta como gasto de novo, porque as compras já contaram.`]
+      : [`${brl(l.valor)} em `, contaPorId(l.conta_id, l.conta), `, no dia ${ddmm(l.data)}. Não conta como gasto nem receita.`]), diaLancado(l)],
     excluir: { rotulo: "Excluir", acao: () => excluirLancamento(l) },
   });
 }
@@ -331,7 +348,7 @@ export function pagamentoDeFatura(l) {
 export function janelaPendente(p) {
   if (p.erro) return janelaLancamento({ pendente: p });
   janela({
-    titulo: "Aguardando envio",
+    titulo: "Aguardando envio", noAparelho: true,
     campos: h("p", { class: "apoio" }, `${p.corpo.descricao || NOMES_DE_TIPO[p.corpo.tipo]}, ${brl(p.corpo.valor)}. Está guardado neste aparelho e será enviado quando a internet voltar, com o app aberto.`),
     // Se já houve tentativa, o servidor pode ter gravado: descartar aqui não apagaria lá
     excluir: !p.tentado && { rotulo: "Descartar", acao: () => descartar(p.pedido) },
@@ -372,7 +389,7 @@ export function janelaDetalhes(c, receber) {
   janela({
     titulo: "Tipo, uso e saldo inicial",
     campos: [
-      h("p", { class: "apoio" }, c.nome), campo("Tipo", tipo), grupo("Uso", uso), conectada && grupo("Já aparece nos investimentos conectados?", conectada),
+      h("p", { class: "apoio" }, contaPorId(c.id)), campo("Tipo", tipo), grupo("Uso", uso), conectada && grupo("Já aparece nos investimentos conectados?", conectada),
       c.abertura ? h("p", { class: "nota apoio" }, `O saldo parte da abertura de ${nomeDoMes(c.abertura.mes)}: ${brl(c.abertura.saldo)}. Para mudar, escolha o mês em Contas e toque em Corrigir este mês.`)
         : [h("p", { class: "nota apoio" }, "Saldo no dia em que a conta começou no app:"), saldo.campos, campo("Data do saldo inicial", comCalendario(data, estado.hoje))],
       h("button", { type: "button", class: "link", onclick: (e) => { e.target.closest("dialog").close(); janelaAjuste(c); } }, "Ajustar saldo"),
@@ -381,7 +398,7 @@ export function janelaDetalhes(c, receber) {
       await api("PUT", `contas/${c.id}`, { nome: c.titulo, tipo: tipo.value, dia_a_dia: uso.valor, saldo_inicial: c.abertura ? c.saldo_inicial : saldo.ler(), data_inicial: data.value });
       if (conectada && conectada.valor !== c.ja_conectada && tipo.value === "investimento") await api("POST", `contas/${c.id}/conectada`, { ja_conectada: conectada.valor });
       receber?.(await api("GET", "historico"));
-      return mudar(() => {}, `${c.nome}: mudança salva`);
+      return mudar(() => {}, `${textoPorId(c.id)}: mudança salva`);
     },
   });
 }
@@ -389,11 +406,11 @@ export function janelaDetalhes(c, receber) {
 export function janelaAjuste(c) {
   const saldo = campoSaldo(c.saldo), pedido = crypto.randomUUID();
   janela({
-    titulo: `Ajustar saldo: ${c.nome}`, rotulo: "Ajustar",
+    titulo: `Ajustar saldo: ${textoPorId(c.id)}`, rotulo: "Ajustar",
     campos: [h("p", { class: "apoio" }, `No app: ${brl(c.saldo)}. Digite quanto há de verdade. A diferença não conta como gasto nem receita.`), saldo.campos],
     async salvar() {
       await api("POST", `contas/${c.id}/ajuste`, { saldo_real: saldo.ler(), pedido });
-      return mudar(() => {}, `${c.nome}: saldo ajustado`);
+      return mudar(() => {}, `${textoPorId(c.id)}: saldo ajustado`);
     },
   });
 }

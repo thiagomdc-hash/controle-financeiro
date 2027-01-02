@@ -1,5 +1,5 @@
 // Saldos e contas, no fim de Hoje: o patrimônio dividido, a evolução das aberturas e as contas do dia a dia.
-import { bancoDe, carregarBancos, logo, quemE, tituloDaConta } from "./banco.js";
+import { bancoDe, carregarBancos, contaNaTela, logo } from "./banco.js";
 import { contasAtivas, estado } from "./estado.js";
 import { nomeDoTipo } from "./tipos.js";
 import { brl, h, nomeDoMes, partes, plural, valoresEscondidos } from "./util.js";
@@ -66,7 +66,7 @@ function noMes(c) {
 function contas() {
   const todas = contasAtivas().filter((c) => c.dia_a_dia).sort((a, b) => b.saldo - a.saldo), parada = (c) => !c.saldo && !c.abertura?.saldo;
   const vivas = todas.filter((c) => !parada(c)), zero = vivas.length ? todas.filter(parada) : [], maior = Math.max(0, ...todas.map((c) => c.saldo));
-  const linha = (c) => h("li", { class: "conta-s" }, logo(bancoDe(c), c.nome, estado.imagens), h("span", {}, h("b", {}, tituloDaConta(c)), h("small", {}, [quemE(c), c.tipo !== "corrente" && nomeDoTipo(c.tipo)].filter(Boolean).join(", "))),
+  const linha = (c) => h("li", { class: "conta-s" }, logo(bancoDe(c), c.nome, estado.imagens), h("span", {}, h("b", {}, contaNaTela(c)), c.tipo !== "corrente" && h("small", {}, nomeDoTipo(c.tipo))),
     h("span", { class: "valor-s" }, h("b", { class: c.saldo < 0 && "bad" }, brl(c.saldo)), h("small", {}, noMes(c))), c.saldo > 0 && h("div", { class: "barra-s", "aria-hidden": "true" }, h("i", { vars: { "--v": c.saldo / maior * 100 } })));
   return h("section", {}, h("header", {}, h("h3", {}, "Contas do dia a dia"), h("span", { class: "apoio-s" }, brl(estado.resumo.saldo_dia_a_dia))),
     todas.length ? h("ul", {}, [...(vivas.length ? vivas : todas), ...(zeradas ? zero : [])].map(linha)) : h("p", { class: "vazio" }, "Nenhuma conta do dia a dia ainda."),

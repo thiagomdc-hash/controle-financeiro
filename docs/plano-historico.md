@@ -76,11 +76,18 @@ Programado em 01/01/2027, para a pessoa testar antes de publicar.
 - Nas janelas de transferência, conta e tipo são dois campos. O tipo só vem escolhido quando a conta tem um só.
 - **Conta de terceiro:** só existe a saída. É gravada como gasto, com categoria opcional e o nome de quem recebeu (`lancamentos.terceiro`, migração 012). Sai do patrimônio e entra nos gastos do mês. Ao corrigir entre conta própria e de terceiro, sai o lançamento antigo e entra um novo.
 
+## Contas repetidas (01/01/2027)
+- Apagar o histórico solta as contas do app, que ficam com o saldo de agora. Quando a planilha volta, cada uma se religa ao banco de antes (`contas.banco_antes`, migração 017). Antes ela ficava solta, e o mesmo dinheiro contava duas vezes.
+- O nome, o titular e os dados cadastrados no app valem sempre, no lugar do nome da planilha. Nenhuma carga muda, nem depois de apagar o histórico.
+- Conta solta e banco do histórico que parecem ser o mesmo viram um aviso em Hoje e a tela `#repetidas`. O app sugere pelo banco, pelo titular e, sem isso, pelo saldo igual. Com mais de uma candidata, não sugere. Nada se junta sem a pessoa salvar.
+- Ao juntar, a conta parte da abertura e os lançamentos continuam. "É outra conta" encerra a pergunta.
+- Conta sem lançamentos pode ser excluída, com todos os tipos. Com lançamentos, só arquivada. O histórico do banco continua guardado.
+
 ## Investimentos e rendimento (01/01/2027)
 Tela em Contas > Rendimento (`#rendimento`), cálculo em `app/rendimento.py`. Aprovada na prévia em 01/01/2027.
 - **Total aplicado** = saldo no dia 1º + aportes - resgates. **Rendimento** = saldo no dia 1º do mês seguinte - total aplicado.
 - As datas pesam só na porcentagem: cada movimento vale pelos dias do mês em que ficou aplicado, contando o próprio dia. A porcentagem é o rendimento sobre essa média.
-- Entre investimentos, muda cada um e não o total. Envio a terceiro saindo de um investimento conta como resgate. Receita, gasto e ajuste lançados na própria conta de investimento fazem parte do rendimento.
+- Entre investimentos, muda cada um e não o total. Envio a terceiro saindo de um investimento conta como resgate. Receita que entra direto num investimento é aporte, a não ser juros, dividendos, proventos e rendimentos (pelo nome da origem) ou sem origem: esses, gasto e ajuste na própria conta fazem parte do rendimento.
 - **Conta que começou depois do saldo da planilha** parte do próprio saldo inicial, aqui e em Hoje. O valor antigo de um banco que saiu da planilha não volta para a soma (erro corrigido em 01/01/2027).
 - Só há rendimento com os dois saldos informados. Estimativa não vale. Com parte dos saldos, o app apura só quem já tem.
 - Começa no último mês da planilha, que não guarda aportes, ou no primeiro aporte lançado, o que vier antes.

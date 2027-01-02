@@ -220,7 +220,7 @@ def test_hoje_mostra_a_diferenca_entre_a_abertura_e_os_lancamentos(con, ana, rel
     lancar(con, ana, c, 100, "2027-03-10")
     relogio["dia"] = date(2027, 4, 3)
     historico.gravar_mes(con, ana, "2027-04", [("Azul", "corrente", 850), ("Verde", "corrente", 500)])
-    assert historico.para_hoje(con, ana)["diferencas"] == [dict(conta="Azul", esperado=900, abertura=850, diferenca=-50)]
+    assert historico.para_hoje(con, ana)["diferencas"] == [dict(conta="Azul", conta_id=c, esperado=900, abertura=850, diferenca=-50)]
     lancar(con, ana, c, 50, "2027-03-20")  # o gasto esquecido fecha a conta sem mexer no saldo de agora
     assert historico.para_hoje(con, ana)["diferencas"] == []
     assert conta(con, ana, "Azul")["saldo"] == 850
@@ -256,7 +256,7 @@ def test_abertura_soma_a_conta_que_esta_fora_do_historico(con, ana):
 
 def test_hoje_sem_historico_fica_como_antes(con, ana):
     criar(con, ana, "Azul", 10)
-    assert historico.para_hoje(con, ana) == dict(dia=None, diferencas=[], patrimonio=None, a_escolher=0)
+    assert historico.para_hoje(con, ana) == dict(dia=None, diferencas=[], patrimonio=None, a_escolher=0, repetidas=0)
 
 
 def test_rotas(ana_web, app, bia_web):

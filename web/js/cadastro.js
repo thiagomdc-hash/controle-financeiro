@@ -1,6 +1,6 @@
 // Contas cadastradas: a lista com titular, agência e situação, e a janela que edita a ficha de cada uma.
-import { carregar, estado, mudar } from "./estado.js";
-import { bancoDe, camposDaConta, carregarBancos, logo, quemE, selo, semDadosDe, tituloDaConta } from "./banco.js";
+import { carregar, contasAtivas, estado, mudar, podeMudar } from "./estado.js";
+import { bancoDe, camposDaConta, carregarBancos, contaEmTexto, logo, quemE, selo, semDadosDe, tituloDaConta } from "./banco.js";
 import { comCalendario } from "./campos.js";
 import { janela } from "./janelas.js";
 import { nomeDoTipo, secaoDeTipos } from "./tipos.js";
@@ -49,7 +49,7 @@ export function cadastro(itens, acoes) {
   return [
     faixa("Contas cadastradas", plural(itens.length, "conta", "contas"), h("div", { class: "options" }, h("button", { "data-foco": "titulares", onclick: acoes.verPessoas }, "Titulares"), h("button", { "data-foco": "nova-conta", onclick: acoes.incluir }, "Incluir conta"), h("button", { "data-foco": "volta", onclick: acoes.voltar }, "Voltar"))),
     h("div", { class: "cadastro" },
-      itens.filter(parou).map((i) => { const desde = somarMes(i.ultimo, 1);
+      podeMudar() && itens.filter(parou).map((i) => { const desde = somarMes(i.ultimo, 1);
         return h("div", { class: "pergunta" }, h("span", {}, h("b", {}, tituloDaConta(i)), `: sem saldo desde ${nomeDoMes(desde)} de ${desde.slice(0, 4)}. A conta deixou de estar ativa?`),
           h("div", {}, h("button", { onclick: () => janelaFicha(i, acoes, `${desde}-01`) }, "Marcar como inativa"), h("button", { onclick: () => continua(i) }, "Continua ativa"))); }),
       h("div", { class: "filtros" }, escolha("Situação", Object.keys(filtros).map((f) => [f, `${maiuscula(f)} (${quantas(f)})`]), situacao, (v) => { situacao = v; }),
@@ -57,6 +57,17 @@ export function cadastro(itens, acoes) {
       h("div", { class: "cad titulos", "aria-hidden": "true" }, ["", "Conta", "Titular", "Situação", "O que tem nela", "Total", "", ""].map((t, k) => h("span", { class: k === 5 && "n" }, t))),
       lista.length ? lista.map(linha) : vazio(situacao === "inativas" ? "Nenhuma conta inativa." : "Nenhuma conta aqui.")),
   ];
+}
+
+/** Conta sem lançamentos sai de vez, com todos os tipos. O que o banco tem no histórico continua lá. */
+function confirmarExclusao(i, acoes) {
+  const total = contasAtivas().filter((c) => c.grupo === i.conta.grupo).reduce((s, c) => s + c.saldo, 0);
+  janela({ titulo: `Excluir ${i.nome}`, campos: [h("p", { class: "apoio nota" }, [i.banco ? "Ela sai da lista de contas do app. O saldo dela no histórico continua guardado e no patrimônio." : total ? `${brl(total)} saem do patrimônio.` : "O patrimônio não muda.", "Não dá para desfazer."].join(" "))],
+    excluir: { rotulo: "Excluir", acao: async () => {
+      await api("DELETE", `contas/${i.conta.id}`);
+      acoes.receber(await api("GET", "historico"));
+      return mudar(() => {}, `${i.nome}: excluída`);
+    } } });
 }
 
 /** Sem tipo novo nem tirado, a ficha vai sozinha. */
@@ -79,13 +90,15 @@ export function janelaFicha(i, acoes, sugerida) {
   if (sugerida) trocarSituacao(sugerida);
   mostrar();
   if (i.semBanco) quem.carteira(true);
+  const arquivar = async () => {
+    await api("POST", `contas/${i.conta.id}/arquivar`);
+    acoes.receber(await api("GET", "historico"));
+    return mudar(() => {}, `${contaEmTexto(i)}: arquivada`, () => api("POST", `contas/${i.conta.id}/reativar`));
+  };
+  const soArquivar = i.conta?.usos === 0 && h("button", { type: "button", class: "link", onclick: async (e) => { try { await arquivar(); e.target.closest("dialog").close(); } catch (erro) { avisar(erro.message); } } }, "Arquivar");
   janela({ titulo: "Editar conta", campos: [quem.campos, tipos && tipos.el, caixa,
-    i.semBanco && h("button", { type: "button", class: "link", onclick: (e) => { e.target.closest("dialog").close(); acoes.detalhes(i.conta); } }, "Tipo, uso e saldo inicial")],
-    excluir: i.conta && { rotulo: "Arquivar", acao: async () => {
-      await api("POST", `contas/${i.conta.id}/arquivar`);
-      acoes.receber(await api("GET", "historico"));
-      return mudar(() => {}, `${i.nome}: arquivada`, () => api("POST", `contas/${i.conta.id}/reativar`));
-    } },
+    i.semBanco && h("button", { type: "button", class: "link", onclick: (e) => { e.target.closest("dialog").close(); acoes.detalhes(i.conta); } }, "Tipo, uso e saldo inicial"), soArquivar],
+    excluir: i.conta && (i.conta.usos === 0 ? { rotulo: "Excluir", acao: () => confirmarExclusao(i, acoes) } : { rotulo: "Arquivar", acao: arquivar }),
     async salvar() {
       if (mudancas.some((m) => !m)) throw new Error("Escolha uma data válida.");
       const corpo = { ...quem.ler(), mudancas, ...(tipos && mudouTipos(tipos.ler())) };

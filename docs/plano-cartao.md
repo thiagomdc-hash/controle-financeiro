@@ -46,6 +46,7 @@ Aprovado nas prévias em 01/01/2027. Programado com testes em `testes/test_carto
 
 ## Receita
 - No lugar de "categoria", a pergunta é "De onde veio". As origens são as categorias de receita, e dá para mudá-las em Ajustes.
+- "Entra em" são dois campos: a conta e o tipo dela (corrente, poupança ou investimento). Um tipo que a conta ainda não tinha nasce com o dinheiro, e isso precisa de internet.
 - Reembolso diminui os gastos da categoria devolvida. Não conta como receita.
 
 ## Transferência
@@ -57,3 +58,9 @@ Aprovado nas prévias em 01/01/2027. Programado com testes em `testes/test_carto
 
 ## Fora desta versão
 Estorno, pagamento de parte da fatura, limite do cartão e leitura do cartão pelo banco.
+
+## Escolher uma conta
+
+Toda escolha de conta tem três campos: banco, conta (o apelido e de quem é) e tipo de conta. Quando o banco só tem uma conta, ou a conta só tem um tipo, o campo já vem preenchido. Fatura de cartão não sai de investimento, por isso esse tipo não aparece ali. Dinheiro em espécie só tem o primeiro campo.
+
+No filtro de Lançamentos, cada campo também funciona sozinho: só o banco, ou só o tipo. Os cartões ficam na lista de bancos.

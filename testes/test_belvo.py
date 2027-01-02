@@ -39,8 +39,8 @@ class Falso:
             if q["grant_type"] == "refresh_token" and q["refresh_token"] != self.renovacao:
                 return httpx.Response(400, json=dict(error="invalid_grant"))
             self.renovacao = f"renova-{len(self.tokens)}"
-            return httpx.Response(200, json=dict(access_token="acesso", expires_in=600, refresh_token=self.renovacao))
-        assert pedido.headers["authorization"] == "Bearer acesso"
+            return httpx.Response(200, json=dict(access_token="passe-falso", expires_in=600, refresh_token=self.renovacao))
+        assert pedido.headers["authorization"] == "Bearer passe-falso"
         m = json.loads(pedido.content)
         if "id" not in m:
             return httpx.Response(202)
@@ -162,7 +162,7 @@ def test_conectar_guarda_a_autorizacao_cifrada(ana, config, servico):
     guardado = sql(config, "SELECT autorizacao FROM conexoes")[0][0]
     assert b"renova" not in guardado
     for arquivo in config.pasta.glob("app.db*"):
-        assert b"renova-" not in arquivo.read_bytes() and b"acesso" not in arquivo.read_bytes()
+        assert b"renova-" not in arquivo.read_bytes() and b"passe-falso" not in arquivo.read_bytes()
 
 
 def test_retorno_so_vale_para_quem_comecou(app, ana, servico, monkeypatch):
@@ -519,7 +519,7 @@ def test_registro_nao_leva_segredo_nem_valor(ana, servico, caplog):
     ligar(ana); marcar(ana); buscar(ana)
     servico.quebrar_na = 0
     buscar(ana)
-    for segredo in ("Produto secreto", "98765", "renova-", "acesso"):
+    for segredo in ("Produto secreto", "98765", "renova-", "passe-falso"):
         assert segredo not in caplog.text
 
 

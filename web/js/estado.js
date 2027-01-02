@@ -1,5 +1,6 @@
 // O que o app sabe agora, e a conversa com o servidor.
 import { enviarFila, fila, nomes, recusado } from "./fila.js";
+import { guardarMarcas, marcasDoApp } from "./banco.js";
 import { api, avisar, brl, definirUsuario, hojeAqui, plural, SemRede } from "./util.js";
 
 export const estado = {
@@ -16,6 +17,10 @@ export const cartoesAtivos = () => estado.cartoes.filter((c) => !c.arquivado);
 export const meusPendentes = () => estado.pendentes.filter((p) => p.usuario === estado.usuario?.id);
 
 /** Outra pessoa entrou neste aparelho: recarregar apaga tudo o que as telas guardaram da primeira. */
+/** Quem foi convidado só para ver não muda nada. Quem foi convidado, de qualquer jeito, não liga bancos nem apaga o histórico. */
+export const podeMudar = () => estado.usuario?.papel !== "ve";
+export const ehDono = () => !estado.usuario || (estado.usuario.papel ?? "dono") === "dono";
+
 let quem = null;
 const recomecar = () => { location.reload(); return new Promise(() => {}); };
 
@@ -32,10 +37,12 @@ export async function carregar() {
     Object.assign(estado, { situacao: "pronto", semRede: false, usuario: d.usuario, hoje: d.hoje, contas: d.contas, categorias: d.categorias,
       cores: d.cores, resumo: d.resumo, painel: d.painel, ultimos: d.ultimos, ultimaCopia: d.ultima_copia, investimentos: d.investimentos, abertura: d.abertura, imagens: d.imagens, partesLivres: d.partes_livres, cartoes: d.cartoes, faturasComoGasto: d.faturas_como_gasto });
     definirUsuario(d.usuario.id);
-    const { id, nome, email } = d.usuario;
+    guardarMarcas([...d.contas, ...d.partes_livres, ...d.donos], d.pessoas, d.marcas);
+    const { id, nome, email, papel, dona, compartilhada } = d.usuario;
     await nomes.guardar({
-      usuario: { id, nome, email },
-      contas: contasAtivas().map(({ id, nome, tipo, dia_a_dia }) => ({ id, nome, tipo, dia_a_dia })),
+      usuario: { id, nome, email, papel, dona, compartilhada },
+      contas: contasAtivas().map(({ id, nome, tipo, dia_a_dia, titulo, grupo, banco, instituicao, apelido, titular, numero, sem_dados, mudancas }) => ({ id, nome, tipo, dia_a_dia, titulo, grupo, banco, instituicao, apelido, titular, numero, sem_dados, mudancas })),
+      marcas: marcasDoApp(),
       categorias: d.categorias,
       cartoes: cartoesAtivos().map(({ id, nome, vence, melhor, conta_id }) => ({ id, nome, vence, melhor, conta_id })),
     }).catch(() => {});
@@ -50,7 +57,7 @@ export async function carregar() {
       if (!estado.usuario) {
         const g = await nomes.ler().catch(() => null);
         Object.assign(estado, g ? { situacao: "pronto", ...g } : { situacao: "sem-nada" });
-        if (g) definirUsuario(g.usuario.id);
+        if (g) { definirUsuario(g.usuario.id); guardarMarcas(g.contas, [], g.marcas ?? {}); }
       }
     }
   }

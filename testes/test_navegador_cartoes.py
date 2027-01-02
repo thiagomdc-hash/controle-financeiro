@@ -66,7 +66,7 @@ def test_lista_e_calendario_no_visual_do_app(mesa):
     p.goto("/#lancamentos")
     lancar(p, "100", "Fruta")
     j = nova(p)
-    conta = j.get_by_role("combobox", name="Conta", exact=True)
+    conta = j.get_by_role("combobox", name="Banco", exact=True)
     assert conta.evaluate("s => getComputedStyle(s).appearance") == "base-select"
     conta.click()
     estilo = conta.evaluate("s => { const e = getComputedStyle(s, '::picker(select)'); return [e.borderRadius, e.backgroundColor, e.borderTopColor]; }")

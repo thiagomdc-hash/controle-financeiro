@@ -1,7 +1,7 @@
 """Hoje partindo da abertura do mês, no Chrome, com bancos e valores inventados."""
 import pytest
 
-from testes.test_navegador import abrir, aviso, expect, foto, incluir_conta, lancar, pagina, servidor  # noqa: F401
+from testes.test_navegador import abrir_conta, abrir, aviso, expect, foto, incluir_conta, lancar, pagina, servidor  # noqa: F401
 from testes.test_navegador_historico import cabe
 
 pytestmark = pytest.mark.navegador
@@ -108,7 +108,7 @@ def test_contas_e_historico_numa_pagina_so(pagina):
     expect(grafico).to_be_visible()
     expect(menu).to_have_attribute("aria-current", "page")
     expect(p.locator(".mc b").first).to_have_text("Banco Azul")
-    outras = p.locator(".linhas li").filter(has_text="Bolso")  # conta que não está no histórico também aparece
+    outras = p.locator(".conta-l").filter(has_text="Bolso")  # conta que não está no histórico também aparece
     expect(outras).to_contain_text("R$\u00a0120,00")
     expect(valor(p, "Saldo de todas as contas")).to_have_text("R$\u00a095.120,00")  # com os bancos do histórico
     p.get_by_role("button", name="Ver a tabela").click()
@@ -142,7 +142,7 @@ def test_editar_e_ajustar_na_pagina_unica(pagina):
     j.get_by_label("Agência").fill("0001")
     j.get_by_role("button", name="Salvar").click()
     linha = p.locator(".mc").filter(has_text="Azul da casa")
-    expect(linha).to_contain_text("Ag. 0001")
+    expect(linha).to_contain_text("Agência 0001")
     p.get_by_role("button", name="Esconder os valores").click()
     expect(linha).not_to_contain_text("0001")
     p.get_by_role("button", name="Esconder os valores").click()
@@ -160,6 +160,7 @@ def test_editar_e_ajustar_na_pagina_unica(pagina):
 def test_editar_nome_agencia_e_numero(pagina):
     p = pagina
     incluir_conta(p, "Banco Azul", "90000")
+    abrir_conta(p, "Banco Azul")
     p.get_by_role("button", name="Editar: Banco Azul").click()
     j = p.get_by_role("dialog")
     j.get_by_label("Nome").fill("Azul da casa")
@@ -171,24 +172,23 @@ def test_editar_nome_agencia_e_numero(pagina):
     cabe(p)
     foto(p, "conta-editar-390")
     j.get_by_role("button", name="Salvar").click()
-    linha = p.locator(".linhas li").filter(has_text="Azul da casa")
-    expect(linha).to_contain_text("Ag. 0001, conta 12345-6")
+    linha = p.locator(".conta-l").filter(has_text="Azul da casa")
+    expect(linha).to_contain_text("12345-6")
     for largura in (320, 390, 1100, 1280):
         p.set_viewport_size(dict(width=largura, height=844))
         cabe(p)
-        alinhado = linha.evaluate("""li => { const x = (e, lado) => Math.round(e.getBoundingClientRect()[lado]), r = document.createRange();
-            r.selectNodeContents(li.querySelector('[data-foco^=editar]')); return [x(li, 'right') - x(li.querySelector('.valor'), 'right'), x(r, 'left') - x(li.querySelector('b'), 'left')]; }""")
-        assert alinhado == [0, 0]
         foto(p, f"contas-lista-{largura}")
     p.get_by_role("button", name="Esconder os valores").click()
     expect(linha).not_to_contain_text("12345-6")
     p.get_by_role("button", name="Esconder os valores").click()
+    abrir_conta(p, "Azul da casa")
     p.get_by_role("button", name="Editar: Azul da casa").click()
     expect(j.get_by_label("Agência")).to_have_value("0001")
     j.get_by_role("button", name="Detalhes: Conta corrente").click()
     j.get_by_label("Tipo").select_option(label="Dinheiro em espécie")
     j.get_by_role("button", name="Salvar").click()
     expect(linha).to_contain_text("Dinheiro em espécie")
+    abrir_conta(p, "Azul da casa")
     p.get_by_role("button", name="Editar: Azul da casa").click()
     expect(j.get_by_label("Agência")).to_be_hidden()
 

@@ -1,8 +1,8 @@
 // Ponto de partida: cabeçalho, troca de tela e avisos do navegador.
-import { aoMudar, carregar, estado, meusPendentes, sincronizar } from "./estado.js";
+import { aoMudar, carregar, estado, meusPendentes, podeMudar, sincronizar } from "./estado.js";
 import { devolverFoco, janelaLancamento } from "./janelas.js";
 import { investimentos } from "./investimentos.js";
-import { doHistorico } from "./aberturas.js";
+import { doHistorico, repetidas } from "./aberturas.js";
 import { abrirNoComeco, contas, historico } from "./historico.js";
 import { cartoes } from "./cartoes.js";
 import { indicadores } from "./indicadores.js";
@@ -11,8 +11,8 @@ import * as telas from "./telas.js";
 import { $, avisar, diasNoMes, esconderValores, h, hojeAqui, icone, nomeDoMes, plural, valoresEscondidos, versao } from "./util.js";
 
 const MENU = [["hoje", "Hoje"], ["lancamentos", "Lançamentos"], ["contas", "Contas"], ["planos", "Planos"], ["relatorios", "Relatórios"], ["indicadores", "Indicadores"]];
-const TITULOS = Object.fromEntries([...MENU, ["ajustes", "Ajustes"], ["investimentos", "Investimentos"], ["historico", "Contas"], ["do-historico", "Contas"], ["rendimento", "Contas"], ["cartoes", "Lançamentos"]]);
-const TELAS = { ...telas, contas, historico, "do-historico": doHistorico, rendimento, indicadores, investimentos, cartoes };
+const TITULOS = Object.fromEntries([...MENU, ["ajustes", "Ajustes"], ["investimentos", "Investimentos"], ["historico", "Contas"], ["do-historico", "Contas"], ["repetidas", "Contas"], ["rendimento", "Contas"], ["cartoes", "Lançamentos"]]);
+const TELAS = { ...telas, contas, historico, "do-historico": doHistorico, repetidas, rendimento, indicadores, investimentos, cartoes };
 const NOME = document.title;
 const atual = () => (Object.hasOwn(TITULOS, location.hash.slice(1)) ? location.hash.slice(1) : "hoje");
 
@@ -45,12 +45,12 @@ function cabecalho(qual) {
   return h("header", { class: "top" },
     h("img", { class: "marca", src: "/icones/marca.svg", alt: "", width: 40, height: 40 }),
     h("h1", { tabindex: "-1" }, TITULOS[qual]),
-    h("nav", { class: "nav", "aria-label": "Telas" }, MENU.map(([id, nome]) => h("a", { href: `#${id}`, onclick: id === "contas" && abrirNoComeco, "data-foco": `menu-${id}`, "aria-current": (qual === id || (["historico", "do-historico", "rendimento"].includes(qual) && id === "contas") || (qual === "cartoes" && id === "lancamentos")) && "page" }, icone(id), nome))),
+    h("nav", { class: "nav", "aria-label": "Telas" }, MENU.map(([id, nome]) => h("a", { href: `#${id}`, onclick: id === "contas" && abrirNoComeco, "data-foco": `menu-${id}`, "aria-current": (qual === id || (["historico", "do-historico", "repetidas", "rendimento"].includes(qual) && id === "contas") || (qual === "cartoes" && id === "lancamentos")) && "page" }, icone(id), nome))),
     h("button", { class: "icon", "data-foco": "atualizar", "aria-label": "Atualizar a página", "aria-busy": String(atualizando), disabled: atualizando, onclick: atualizar }, icone("atualizar")),
     h("button", { class: "icon", "data-foco": "olho", "aria-label": "Esconder os valores", "aria-pressed": String(valoresEscondidos()),
       onclick: () => { esconderValores(!valoresEscondidos()); desenhar(); } }, icone(valoresEscondidos() ? "olhoFechado" : "olho")),
     h("a", { class: "icon", href: "#ajustes", "data-foco": "ajustes", "aria-label": "Ajustes", "aria-current": ["ajustes", "investimentos"].includes(qual) && "page" }, icone("ajustes")),
-    !(["investimentos", "historico", "do-historico", "rendimento"].includes(qual) || (qual === "contas" && estado.abertura?.patrimonio)) && h("button", { class: "btn primary", "data-foco": "novo", "aria-label": "Incluir lançamento", onclick: () => janelaLancamento() },
+    !(["investimentos", "historico", "do-historico", "repetidas", "rendimento"].includes(qual) || (qual === "contas" && estado.abertura?.patrimonio)) && h("button", { class: "btn primary", "data-foco": "novo", "aria-label": "Incluir lançamento", onclick: () => janelaLancamento() },
       h("span", { class: "texto" }, "+ Lançamento"), h("span", { class: "plus" }, "+")));
 }
 
@@ -85,6 +85,7 @@ function desenhar() {
   if (estado.situacao !== "pronto") { $("dialog[open]")?.close(); app.replaceChildren(entrada()); return; }
   if (location.search) history.replaceState(null, "", "/" + location.hash);
   document.title = `${TITULOS[qual]} - ${NOME}`;
+  document.documentElement.classList.toggle("so-ver", !podeMudar());
   const topo = h("div", { class: "topo" }, cabecalho(qual), linhaDoMes());
   app.replaceChildren(topo, h("main", { class: "panel" }, TELAS[qual]()), h("div", { class: "fade" }));
   medidor.disconnect(); medidor.observe(topo);
